@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llmcosolver"
+version = "0.1.0"
+description = "Budgeted LLM tree search framework"
+requires-python = ">=3.12"
+readme = "README.md"
+dependencies = ["extremal>=0.1.0", "numpy>=1.24"]
+
+[project.optional-dependencies]
+train = ["torch>=2.5", "transformers>=4.50", "peft>=0.15"]
+vllm = ["vllm>=0.26"]
+ssset = ["torch>=2.5", "transformers>=5", "peft>=0.15", "accelerate>=1", "pyarrow>=14", "safetensors>=0.4", "wandb>=0.19"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+llmcosolver = "llmcosolver.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["llmcosolver*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

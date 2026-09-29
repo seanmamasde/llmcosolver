@@ -1,0 +1,217 @@
+"""A small2RL+1IL research loop; problem-specific logic belongs in extremal."""
+
+from dataclasses import asdict, dataclass, replace
+import json
+from pathlib import Path
+
+from .api import SearchConfig
+from .learning import LossConfig, examples_from_tree, update
+from .search import search
+
+
+def adapter_signature(model):
+    def encode(value):
+        if isinstance(value, set):
+            return sorted(value)
+        if hasattr(value, "value"):
+            return value.value
+        raise TypeError(f"unsupported adapter metadata: {type(value)}")
+
+    configs = getattr(model, "peft_config", {})
+    return json.loads(
+        json.dumps(
+            {name: config.to_dict() for name, config in configs.items()},
+            default=encode,
+            sort_keys=True,
+        )
+    )
+
+
+@dataclass(frozen=True)
+class TrainConfig:
+    rl_updates: int = 2
+    expert_updates: int = 1
+    expert_coefficient: float = 1.0
+    max_policy_examples: int = 256
+    seed: int = 17
+
+
+class Trainer:
+    def __init__(
+        self,
+        model,
+        optimizer,
+        policy,
+        *,
+        tokenizer=None,
+        reference_model=None,
+        reference_id=None,
+        search_config=SearchConfig(),
+        loss_config=LossConfig(),
+        train_config=TrainConfig(),
+    ):
+        self.model, self.optimizer, self.policy = model, optimizer, policy
+        self.tokenizer, self.reference_model = tokenizer, reference_model
+        if reference_model is not None and loss_config.kl and not reference_id:
+            raise ValueError(
+                "external reference requires a stable reference_id (revision or content hash)"
+            )
+        self.reference_id = reference_id
+        self.data_state = {}
+        self.search_config, self.loss_config, self.config = (
+            search_config,
+            loss_config,
+            train_config,
+        )
+        self.round = 0
+        from .learning import _distributed
+
+        dist = _distributed()
+        if dist:
+            for p in model.parameters():
+                dist.broadcast(p.data, src=0)
+            for b in model.buffers():
+                dist.broadcast(b, src=0)
+            if reference_model is not None:
+                for p in reference_model.parameters():
+                    dist.broadcast(p.data, src=0)
+
+    def step(self, environments, *, experts=()):
+        import random
+
+        external = getattr(self.policy, "external", False)
+        if external:
+            self.model.eval()
+            self.optimizer.zero_grad(set_to_none=True)
+            sync = getattr(self.policy, "sync", None)
+            if sync is None:
+                raise ValueError(
+                    "External inference needs a weight synchronization callback before every round"
+                )
+            begin = getattr(self.policy, "begin_rollout", None)
+            begin(self.model) if begin else sync(self.model)
+        self.round += 1
+        try:
+            results = [
+                search(
+                    env,
+                    self.policy,
+                    self.search_config,
+                    seed=self.config.seed + 100003 * self.round + i,
+                )
+                for i, env in enumerate(environments)
+            ]
+        finally:
+            if external and callable(getattr(self.policy, "end_rollout", None)):
+                self.policy.end_rollout()
+        samples = [
+            sample
+            for result in results
+            for sample in examples_from_tree(result, self.tokenizer)
+        ]
+        if len(samples) > self.config.max_policy_examples:
+            samples = random.Random(self.config.seed + self.round).sample(
+                samples, self.config.max_policy_examples
+            )
+        pad = getattr(self.tokenizer, "pad_token_id", 0) or 0
+        updates = [
+            update(
+                self.model,
+                self.optimizer,
+                samples,
+                self.loss_config,
+                reference_model=self.reference_model,
+                pad_id=pad,
+            )
+            for _ in range(self.config.rl_updates)
+        ]
+        for _ in range(self.config.expert_updates):
+            updates.append(
+                update(
+                    self.model,
+                    self.optimizer,
+                    list(experts),
+                    replace(
+                        self.loss_config,
+                        kl=0.0,
+                        imitation=self.config.expert_coefficient,
+                    ),
+                    pad_id=pad,
+                )
+            )
+        return {
+            "round": self.round,
+            "search": [r.summary() for r in results],
+            "updates": updates,
+        }
+
+    def save(self, path):
+        import torch
+        from .learning import _distributed
+
+        dist = _distributed()
+        if dist:
+            dist.barrier()
+        if dist and dist.get_rank() != 0:
+            dist.barrier()
+            return
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        trainable = {
+            name: p.detach().cpu()
+            for name, p in self.model.named_parameters()
+            if p.requires_grad
+        }
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        torch.save(
+            {
+                "round": self.round,
+                "trainable_state": trainable,
+                "optimizer": self.optimizer.state_dict(),
+                "search_config": asdict(self.search_config),
+                "loss_config": asdict(self.loss_config),
+                "train_config": asdict(self.config),
+                "base_model": getattr(
+                    getattr(self.model, "config", None), "_name_or_path", None
+                ),
+                "adapter_config": adapter_signature(self.model),
+                "reference_id": self.reference_id,
+                "data_state": self.data_state,
+                "format": "llmcosolver.resume.v1",
+            },
+            temporary,
+        )
+        temporary.replace(path)
+        if dist:
+            dist.barrier()
+
+    def load(self, path):
+        import torch
+
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        if state["format"] != "llmcosolver.resume.v1":
+            raise ValueError("unsupported checkpoint")
+        for key, config in (
+            ("search_config", self.search_config),
+            ("loss_config", self.loss_config),
+            ("train_config", self.config),
+        ):
+            if state[key] != asdict(config):
+                raise ValueError(f"{key} changed across resume")
+        base = getattr(getattr(self.model, "config", None), "_name_or_path", None)
+        if state["base_model"] != base:
+            raise ValueError("base model identifier changed")
+        if state["adapter_config"] != adapter_signature(self.model):
+            raise ValueError("adapter configuration changed")
+        if state["reference_id"] != self.reference_id:
+            raise ValueError("KL reference identifier changed")
+        parameters = dict(self.model.named_parameters())
+        expected = {name for name, p in parameters.items() if p.requires_grad}
+        if expected != set(state["trainable_state"]):
+            raise ValueError("adapter parameter set differs")
+        with torch.no_grad():
+            for name, value in state["trainable_state"].items():
+                parameters[name].copy_(value)
+        self.optimizer.load_state_dict(state["optimizer"])
+        self.round = state["round"]
+        self.data_state = state["data_state"]
