@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import random
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -62,7 +63,9 @@ def build(count: int, ns: tuple[int, ...], seed: int, workers: int) -> list[dict
     if workers <= 1:
         rows = list(map(example, jobs))
     else:
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+        with ProcessPoolExecutor(
+            max_workers=workers, mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
             rows = list(pool.map(example, jobs, chunksize=8))
     seen = set()
     unique = []

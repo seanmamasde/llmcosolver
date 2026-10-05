@@ -3,13 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from extremal.problems.salem_spencer.search.action import Action, parse_action_json
-from extremal.problems.salem_spencer.search.env import (
+from llmcosolver.ssset.domain.action import Action, parse_action_json
+from llmcosolver.ssset.domain.env import (
     TreeEnvState,
     legal_actions,
     step_json,
 )
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.solver import Solver
 from llmcosolver.ssset.config import TreeConfig
 from llmcosolver.ssset.preset import training_config
 from llmcosolver.ssset.train.repair import build_repair, retime_repair, RepairReplay

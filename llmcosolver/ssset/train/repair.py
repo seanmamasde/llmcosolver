@@ -74,8 +74,14 @@ def build_repair(n, initial, target, horizon):
 
 class RepairReplay:
     def __init__(self, path: Path):
-        with path.open() as handle:
-            self.trajectories = [json.loads(line) for line in handle if line.strip()]
+        path = Path(path)
+        if path.suffix == ".parquet":
+            import pyarrow.parquet as pq
+
+            self.trajectories = pq.read_table(path).to_pylist()
+        else:
+            with path.open() as handle:
+                self.trajectories = [json.loads(line) for line in handle if line.strip()]
         if not self.trajectories:
             raise ValueError("empty repair replay")
         if any(
