@@ -8,9 +8,15 @@ import numpy as np
 from .api import Proposal
 
 
+def action_candidates(env):
+    if callable(getattr(env, "candidate_actions", None)):
+        return env.candidate_actions()
+    return [int(a) for a in np.flatnonzero(env.mask())]
+
+
 class RandomPolicy:
     def propose(self, env, count, seed):
-        legal = [int(a) for a in np.flatnonzero(env.mask())]
+        legal = action_candidates(env)
         if not legal:
             return []
         rng = random.Random(seed)
@@ -28,11 +34,12 @@ class GreedyPolicy:
     def propose(self, env, count, seed):
         rng = random.Random(seed)
         ranked = []
-        for a in np.flatnonzero(env.mask()):
-            a = int(a)
+        for a in action_candidates(env):
             child = env.clone()
             _, _, _, _, info = child.step(a)
-            ranked.append((info["objective"], int(child.mask().sum()), rng.random(), a))
+            ranked.append(
+                (info["objective"], len(action_candidates(child)), rng.random(), a)
+            )
         ranked.sort(reverse=True)
         actions = [r[-1] for r in ranked[:count]]
         return [

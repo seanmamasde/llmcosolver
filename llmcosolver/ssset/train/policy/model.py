@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, assert_never
 
 from llmcosolver.ssset.config import DistConfig, RolloutConfig, TrainConfig
-from extremal.problems.salem_spencer.search.action import (
+from llmcosolver.ssset.domain.action import (
     Action,
     ParseError,
     parse_action_json,
@@ -208,7 +208,7 @@ def _to_gen_sample(text: str, logp_old: float) -> GenSample:
 def _prompt_text(
     tokenizer: Any, messages: list[dict[str, str]], rollout_cfg: RolloutConfig
 ) -> str:
-    from extremal.problems.salem_spencer.search.chat import render_chat
+    from llmcosolver.ssset.domain.chat import render_chat
 
     return render_chat(
         tokenizer,

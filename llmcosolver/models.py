@@ -60,5 +60,8 @@ def load_lora(
     )
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
+    from .backends import ensure_chat_template
+
+    ensure_chat_template(tokenizer)
     model.to(device)
     return model, tokenizer

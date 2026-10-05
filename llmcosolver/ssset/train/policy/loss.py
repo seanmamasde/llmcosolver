@@ -9,7 +9,7 @@ from typing import Protocol, SupportsInt, cast
 import torch
 from torch import Tensor
 
-from extremal.problems.salem_spencer.search.chat import render_chat
+from llmcosolver.ssset.domain.chat import render_chat
 
 __all__ = [
     "build_action_token_mask",

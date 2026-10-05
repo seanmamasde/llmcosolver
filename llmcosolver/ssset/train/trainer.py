@@ -34,8 +34,8 @@ from llmcosolver.ssset.config import (
     TreeConfig,
     require_mars_backup,
 )
-from extremal.problems.salem_spencer.search.env import TreeEnvState
-from extremal.problems.salem_spencer.search.solver import greedy_fill
+from llmcosolver.ssset.domain.env import TreeEnvState
+from llmcosolver.ssset.domain.solver import greedy_fill
 from llmcosolver.ssset.train.batch import UpdateContext, build_flat_batch, update_policy
 from llmcosolver.ssset.train.checkpointing import (
     CheckpointContext,

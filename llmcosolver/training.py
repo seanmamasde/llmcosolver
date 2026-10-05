@@ -35,6 +35,15 @@ class TrainConfig:
     max_policy_examples: int = 256
     seed: int = 17
 
+    def __post_init__(self):
+        if (
+            min(self.rl_updates, self.expert_updates) < 0
+            or self.rl_updates + self.expert_updates < 1
+        ):
+            raise ValueError("at least one nonnegative update count is required")
+        if self.max_policy_examples < 1 or self.expert_coefficient < 0:
+            raise ValueError("invalid training configuration")
+
 
 class Trainer:
     def __init__(
@@ -92,15 +101,19 @@ class Trainer:
             begin(self.model) if begin else sync(self.model)
         self.round += 1
         try:
-            results = [
-                search(
-                    env,
-                    self.policy,
-                    self.search_config,
-                    seed=self.config.seed + 100003 * self.round + i,
-                )
-                for i, env in enumerate(environments)
-            ]
+            results = (
+                [
+                    search(
+                        env,
+                        self.policy,
+                        self.search_config,
+                        seed=self.config.seed + 100003 * self.round + i,
+                    )
+                    for i, env in enumerate(environments)
+                ]
+                if self.config.rl_updates
+                else []
+            )
         finally:
             if external and callable(getattr(self.policy, "end_rollout", None)):
                 self.policy.end_rollout()

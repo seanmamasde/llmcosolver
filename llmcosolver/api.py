@@ -12,7 +12,8 @@ class Environment(Protocol):
     def clone(self): ...
     def limit_budget(self, turns): ...
     def key(self): ...
-    def mask(self): ...
+    def candidate_actions(self): ...  # May be nonexhaustive for structured actions.
+    def is_legal(self, action): ...
     def step(self, action): ...
     def info(self): ...
     def messages(self, candidate_limit=64): ...
@@ -23,7 +24,7 @@ class Environment(Protocol):
 
 @dataclass(frozen=True)
 class Proposal:
-    action: int | None
+    action: int | str | None
     text: str
     origin: str = "policy"  # policy, baseline, or synthetic
     prompt_ids: tuple[int, ...] = ()
@@ -32,9 +33,12 @@ class Proposal:
 
     def __post_init__(self):
         if self.action is not None and (
-            isinstance(self.action, bool) or not isinstance(self.action, Integral)
+            isinstance(self.action, bool)
+            or not isinstance(self.action, (Integral, str))
         ):
-            raise ValueError("action must be an integer or None")
+            raise ValueError(
+                "action must be an integer, canonical JSON string, or None"
+            )
         if self.origin not in {"policy", "baseline", "synthetic"}:
             raise ValueError("unknown proposal origin")
         if self.old_logprobs and len(self.old_logprobs) != len(self.token_ids):

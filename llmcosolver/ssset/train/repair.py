@@ -7,10 +7,10 @@ import random
 from functools import lru_cache
 from pathlib import Path
 
-from extremal.problems.salem_spencer.search.action import Action
-from extremal.problems.salem_spencer.search.env import TreeEnvState, step_json
-from extremal.problems.salem_spencer.search.prompt import build_messages
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.action import Action
+from llmcosolver.ssset.domain.env import TreeEnvState, step_json
+from llmcosolver.ssset.domain.prompt import build_messages
+from llmcosolver.ssset.domain.solver import Solver
 
 
 def shape_key(n, values):

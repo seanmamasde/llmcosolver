@@ -1,6 +1,20 @@
 """Optional local LLM adapters. Heavy libraries are imported only when used."""
 
 from .api import Proposal
+from collections.abc import Mapping
+
+BASE_CHAT_TEMPLATE = (
+    "{{ bos_token }}{% for message in messages %}"
+    "{{ message['role'] | capitalize }}:\n{{ message['content'] }}"
+    "{% if message['role'] == 'assistant' %}{{ eos_token }}{% endif %}\n\n"
+    "{% endfor %}{% if add_generation_prompt %}Assistant:\n{% endif %}"
+)
+
+
+def ensure_chat_template(tokenizer):
+    if hasattr(tokenizer, "chat_template") and not tokenizer.chat_template:
+        tokenizer.chat_template = BASE_CHAT_TEMPLATE
+    return tokenizer
 
 
 def stop_ids(model, tokenizer):
@@ -23,6 +37,8 @@ def prompt_ids(tokenizer, env, context=8192, new_tokens=24, candidate_limit=64):
             add_generation_prompt=True,
             enable_thinking=False,
         )
+        if isinstance(ids, Mapping):
+            ids = ids["input_ids"]
         if hasattr(ids, "tolist"):
             ids = ids.tolist()
         if ids and isinstance(ids[0], list):

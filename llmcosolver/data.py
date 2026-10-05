@@ -129,6 +129,33 @@ def expert_examples(tokenizer, pool, row):
 
 
 def validate(directory, limit=None):
+    directory = Path(directory)
+    if not (directory / "shards").is_dir():
+        from extremal import load_witnesses
+
+        paths = sorted(
+            p
+            for p in directory.glob("*.jsonl*")
+            if p.name.endswith((".jsonl", ".jsonl.gz"))
+        )
+        if not paths:
+            raise ValueError("expected repair shards or primary witness streams")
+        opener = gzip.open if paths[0].name.endswith(".gz") else open
+        with opener(paths[0], "rt") as handle:
+            header = json.loads(next(line for line in handle if line.strip()))
+        name = header.get("problem")
+        if not name:
+            raise ValueError("primary stream lacks its problem name")
+        count = 0
+        for row in load_witnesses(name, directory, verify=True):
+            count += 1
+            if limit is not None and count >= limit:
+                break
+        return {
+            "records_verified": count,
+            "schema": "extremal.witness.v1",
+            "exact": True,
+        }
     pools = {}
     count = actions = 0
     families = {}
@@ -154,6 +181,8 @@ def validate(directory, limit=None):
         count += 1
         if limit is not None and count >= limit:
             break
+    if not count:
+        raise ValueError("no repair records found")
     return {
         "records_verified": count,
         "actions_replayed": actions,

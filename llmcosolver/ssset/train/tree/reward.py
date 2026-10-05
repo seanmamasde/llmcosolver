@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 
 from llmcosolver.ssset.config import RewardConfig
-from extremal.problems.salem_spencer.search.sizes import get_optimal_size
+from llmcosolver.ssset.domain.sizes import get_optimal_size
 
 
 def leaf_reward(

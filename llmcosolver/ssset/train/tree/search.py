@@ -15,14 +15,14 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from llmcosolver.ssset.config import RewardConfig, TreeConfig
-from extremal.problems.salem_spencer.search.action import (
+from llmcosolver.ssset.domain.action import (
     ADD,
     REMOVE,
     Action,
     done_allowed,
     validate_action,
 )
-from extremal.problems.salem_spencer.search.env import (
+from llmcosolver.ssset.domain.env import (
     AnchorKey,
     TreeEnvState,
     anchor_key,
@@ -30,8 +30,8 @@ from extremal.problems.salem_spencer.search.env import (
     legal_actions,
     step_json,
 )
-from extremal.problems.salem_spencer.search.prompt import build_messages
-from extremal.problems.salem_spencer.search.solver import greedy_fill
+from llmcosolver.ssset.domain.prompt import build_messages
+from llmcosolver.ssset.domain.solver import greedy_fill
 
 from .advantage import local_advantages
 from .backup import backup

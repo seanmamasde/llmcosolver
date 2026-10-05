@@ -7,10 +7,10 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from extremal.problems.salem_spencer.search.chat import render_chat
-from extremal.problems.salem_spencer.search.env import TreeEnvState
-from extremal.problems.salem_spencer.search.prompt import full_remove_menu
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.chat import render_chat
+from llmcosolver.ssset.domain.env import TreeEnvState
+from llmcosolver.ssset.domain.prompt import full_remove_menu
+from llmcosolver.ssset.domain.solver import Solver
 
 from ..config import RewardConfig
 from ..data.sft import _visible_ids

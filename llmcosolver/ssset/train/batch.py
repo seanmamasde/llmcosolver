@@ -18,7 +18,7 @@ from torch import Tensor
 import llmcosolver.ssset.train.policy.loss as grpo_loss
 import llmcosolver.ssset.train.policy.model as policy
 from llmcosolver.ssset.config import DistConfig, LossConfig
-from extremal.problems.salem_spencer.search.prompt import build_messages
+from llmcosolver.ssset.domain.prompt import build_messages
 from llmcosolver.ssset.train.logging import finite_float
 from llmcosolver.ssset.train.tree.search import TreeNode, collect_tree_nodes
 

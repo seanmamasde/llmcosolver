@@ -10,9 +10,8 @@ import random
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-import numpy as np
-
 from .api import Proposal, SearchConfig
+from .policies import action_candidates
 
 
 @dataclass(eq=False)
@@ -51,6 +50,7 @@ class SearchResult:
         return self.best.env.best_solution()
 
     def summary(self):
+        info = self.root.env.info()
         return {
             "best_objective": self.best.env.info()["best_objective"],
             "initial_objective": self.root.env.info()["best_objective"],
@@ -61,6 +61,11 @@ class SearchResult:
             "raw_proposals": self.raw_proposals,
             "duplicate_proposals": self.duplicate_proposals,
             "solution": self.solution,
+            "search_scope": info.get(
+                "search_scope", (info.get("reference") or {}).get("scope")
+            ),
+            "reference": info.get("reference"),
+            "problem_reference": info.get("problem_reference"),
         }
 
     def trace(self):
@@ -107,9 +112,11 @@ class TreeSearch:
         stop = "expansion_budget"
 
         def resample(node):
+            if not getattr(node.env, "action_exhaustive", True):
+                return node.attempts < cfg.resamples
             seen = {c.proposal.action for c in node.children if not c.invalid}
             return node.attempts < cfg.resamples and any(
-                int(a) not in seen for a in np.flatnonzero(node.env.mask())
+                a not in seen for a in action_candidates(node.env)
             )
 
         def visit(node):
@@ -213,14 +220,25 @@ class TreeSearch:
                 seen[key] = sample
                 fresh.append(sample)
             selected = fresh[: cfg.children]
-            legal = [int(a) for a in np.flatnonzero(node.env.mask())]
+            legal = action_candidates(node.env)
             for kind in cfg.force_kinds:
                 options = [
                     a for a in legal if node.env.action_dict(a)["action"] == kind
                 ]
-                if not options or any(s.action in options for s in selected):
+
+                def has_kind(sample):
+                    if sample.action in options:
+                        return True
+                    return (
+                        sample.action is not None
+                        and not getattr(node.env, "action_exhaustive", True)
+                        and node.env.is_legal(sample.action)
+                        and node.env.action_dict(sample.action)["action"] == kind
+                    )
+
+                if any(has_kind(s) for s in selected):
                     continue
-                observed = next((s for s in fresh if s.action in options), None)
+                observed = next((s for s in fresh if has_kind(s)), None)
                 if observed is not None:
                     selected.append(observed)
                 else:

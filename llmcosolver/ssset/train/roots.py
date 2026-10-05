@@ -12,8 +12,8 @@ from typing import SupportsInt
 import pyarrow.parquet as pq
 
 from llmcosolver.ssset.config import TrainConfig
-from extremal.problems.salem_spencer.search.env import TreeEnvState
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.env import TreeEnvState
+from llmcosolver.ssset.domain.solver import Solver
 
 _MIXED_META_COLUMNS = ("cls", "required_removals", "remaining_gap")
 

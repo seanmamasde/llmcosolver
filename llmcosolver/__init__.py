@@ -6,6 +6,7 @@ from .search import SearchResult, TreeSearch, search
 from .learning import LossConfig
 from .training import Trainer, TrainConfig
 from .backends import TransformersPolicy, VllmPolicy
+from .experiment import train, inspect_training
 
 __version__ = "0.1.0"
 __all__ = [
@@ -24,4 +25,6 @@ __all__ = [
     "TrainConfig",
     "TransformersPolicy",
     "VllmPolicy",
+    "train",
+    "inspect_training",
 ]

@@ -12,9 +12,9 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from extremal.problems.salem_spencer.search.action import ADD, DONE, REMOVE, Action
-from extremal.problems.salem_spencer.search.prompt import build_messages
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.action import ADD, DONE, REMOVE, Action
+from llmcosolver.ssset.domain.prompt import build_messages
+from llmcosolver.ssset.domain.solver import Solver
 
 from .sft import _action_json, _visible_ids, replay_validate
 

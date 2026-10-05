@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from llmcosolver.ssset.config import RewardConfig, TreeConfig, require_mars_backup
-from extremal.problems.salem_spencer.search.action import ADD
-from extremal.problems.salem_spencer.search.env import (
+from llmcosolver.ssset.domain.action import ADD
+from llmcosolver.ssset.domain.env import (
     TreeEnvState,
     anchor_key,
     is_ancestor_cycle,

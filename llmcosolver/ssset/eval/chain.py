@@ -7,13 +7,13 @@ import shutil
 import time
 from pathlib import Path
 
-from extremal.problems.salem_spencer.search.prompt import (
+from llmcosolver.ssset.domain.prompt import (
     build_messages,
     full_remove_menu,
 )
-from extremal.problems.salem_spencer.search.chat import render_chat
-from extremal.problems.salem_spencer.search.solver import Solver, greedy_fill
-from extremal.problems.salem_spencer.search.sizes import get_optimal_size
+from llmcosolver.ssset.domain.chat import render_chat
+from llmcosolver.ssset.domain.solver import Solver, greedy_fill
+from llmcosolver.ssset.domain.sizes import get_optimal_size
 from extremal.problems.salem_spencer.verifier import is_valid
 
 from ..preset import tree_config

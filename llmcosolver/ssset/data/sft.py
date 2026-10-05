@@ -4,19 +4,19 @@ import json
 import re
 import sys
 
-from extremal.problems.salem_spencer.search.action import (
+from llmcosolver.ssset.domain.action import (
     ADD,
     DONE,
     ParseError,
     parse_action_json,
 )
-from extremal.problems.salem_spencer.search.env import (
+from llmcosolver.ssset.domain.env import (
     TreeEnvState,
     legal_actions,
     step_json,
 )
-from extremal.problems.salem_spencer.search.sizes import get_optimal_size
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.sizes import get_optimal_size
+from llmcosolver.ssset.domain.solver import Solver
 
 
 def _action_json(action):

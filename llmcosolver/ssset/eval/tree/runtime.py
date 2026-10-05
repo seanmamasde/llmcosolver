@@ -1,6 +1,6 @@
 """Completion parsing at the evaluation boundary."""
 
-from extremal.problems.salem_spencer.search.action import (
+from llmcosolver.ssset.domain.action import (
     Action,
     ParseError,
     parse_action_json,

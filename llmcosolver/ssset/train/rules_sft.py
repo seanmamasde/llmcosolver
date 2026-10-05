@@ -25,15 +25,15 @@ from accelerate import (
 from accelerate.utils import gather_object
 
 from llmcosolver.ssset.config import DistConfig, RolloutConfig, TrainConfig
-from extremal.problems.salem_spencer.search.action import (
+from llmcosolver.ssset.domain.action import (
     ADD,
     DONE,
     REMOVE,
     Action,
     parse_action_json,
 )
-from extremal.problems.salem_spencer.search.env import TreeEnvState, legal_actions
-from extremal.problems.salem_spencer.search.solver import Solver
+from llmcosolver.ssset.domain.env import TreeEnvState, legal_actions
+from llmcosolver.ssset.domain.solver import Solver
 from llmcosolver.ssset.train.checkpointing import (
     CheckpointContext,
     merge_and_save_hf,
