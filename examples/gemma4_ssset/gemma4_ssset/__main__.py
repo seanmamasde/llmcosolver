@@ -7,13 +7,15 @@ COMMANDS = {
     "sft": "llmcosolver.ssset.train.rules_sft",
     "rl": "llmcosolver.ssset.train.cli",
     "eval": "llmcosolver.ssset.eval.cli",
+    "progress": "llmcosolver.ssset.eval.progress",
+    "coverage": "llmcosolver.ssset.eval.coverage",
 }
 
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         print(
-            "Usage: gemma4-ssset {data,rules,sft,rl,eval} [options]\n"
+            "Usage: gemma4-ssset {data,rules,sft,rl,eval,progress,coverage} [options]\n"
             "Use COMMAND --help for its arguments."
         )
         return

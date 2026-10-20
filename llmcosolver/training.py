@@ -34,6 +34,7 @@ class TrainConfig:
     expert_coefficient: float = 1.0
     max_policy_examples: int = 256
     seed: int = 17
+    expert_train_mode: bool = False
 
     def __post_init__(self):
         if (
@@ -67,6 +68,7 @@ class Trainer:
             )
         self.reference_id = reference_id
         self.data_state = {}
+        self.evaluation_state = {}
         self.search_config, self.loss_config, self.config = (
             search_config,
             loss_config,
@@ -77,15 +79,25 @@ class Trainer:
 
         dist = _distributed()
         if dist:
-            for p in model.parameters():
+            # Some HF models register rotary buffers by iterating a Python set.
+            # Hash-randomized registration order must never determine NCCL order.
+            parameters = sorted(model.named_parameters())
+            buffers = sorted(model.named_buffers())
+            signature = [(name, tuple(value.shape), str(value.dtype)) for name, value in parameters+buffers]
+            signatures = [None]*dist.get_world_size()
+            dist.all_gather_object(signatures, signature)
+            if any(value != signature for value in signatures):
+                raise ValueError("distributed model parameter/buffer signatures differ")
+            for _, p in parameters:
                 dist.broadcast(p.data, src=0)
-            for b in model.buffers():
+            for _, b in buffers:
                 dist.broadcast(b, src=0)
             if reference_model is not None:
-                for p in reference_model.parameters():
+                for _, p in sorted(reference_model.named_parameters()):
                     dist.broadcast(p.data, src=0)
+            dist.barrier()
 
-    def step(self, environments, *, experts=()):
+    def step(self, environments, *, experts=(), deadline=None, on_result=None):
         import random
 
         external = getattr(self.policy, "external", False)
@@ -108,6 +120,7 @@ class Trainer:
                         self.policy,
                         self.search_config,
                         seed=self.config.seed + 100003 * self.round + i,
+                        deadline=deadline,
                     )
                     for i, env in enumerate(environments)
                 ]
@@ -117,6 +130,9 @@ class Trainer:
         finally:
             if external and callable(getattr(self.policy, "end_rollout", None)):
                 self.policy.end_rollout()
+        if on_result is not None:
+            for result in results:
+                on_result(result)
         samples = [
             sample
             for result in results
@@ -150,12 +166,18 @@ class Trainer:
                         imitation=self.config.expert_coefficient,
                     ),
                     pad_id=pad,
+                    train_mode=self.config.expert_train_mode,
                 )
             )
         return {
             "round": self.round,
             "search": [r.summary() for r in results],
             "updates": updates,
+            "samples": {
+                "policy_examples": sum(not x.imitation_weight for x in samples),
+                "nonzero_advantages": sum(not x.imitation_weight and abs(x.advantage) > 1e-8 for x in samples),
+                "synthetic_examples": sum(bool(x.imitation_weight) for x in samples),
+            },
         }
 
     def save(self, path):
@@ -190,6 +212,7 @@ class Trainer:
                 "adapter_config": adapter_signature(self.model),
                 "reference_id": self.reference_id,
                 "data_state": self.data_state,
+                "evaluation_state": self.evaluation_state,
                 "format": "llmcosolver.resume.v1",
             },
             temporary,
@@ -204,6 +227,7 @@ class Trainer:
         state = torch.load(path, map_location="cpu", weights_only=True)
         if state["format"] != "llmcosolver.resume.v1":
             raise ValueError("unsupported checkpoint")
+        state["train_config"].setdefault("expert_train_mode", False)
         for key, config in (
             ("search_config", self.search_config),
             ("loss_config", self.loss_config),
@@ -228,3 +252,4 @@ class Trainer:
         self.optimizer.load_state_dict(state["optimizer"])
         self.round = state["round"]
         self.data_state = state["data_state"]
+        self.evaluation_state = state.get("evaluation_state", {})

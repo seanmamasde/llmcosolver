@@ -111,6 +111,10 @@ class TreeSearch:
         calls = raw_count = duplicates = 0
         stop = "expansion_budget"
 
+        def used(node):
+            # Turns spent, not tree depth: some environments make sub-decisions free.
+            return horizon - node.env.state.remaining
+
         def resample(node):
             if not getattr(node.env, "action_exhaustive", True):
                 return node.attempts < cfg.resamples
@@ -127,7 +131,7 @@ class TreeSearch:
                 or node.exhausted
             ):
                 return None
-            if node.depth >= horizon or not node.env.state.remaining:
+            if not node.env.state.remaining:
                 node.exhausted = True
                 return None
             retry = resample(node)
@@ -180,13 +184,13 @@ class TreeSearch:
                 node is None
                 or node.terminal
                 or node.canonical is not None
-                or node.depth >= focus_until
+                or used(node) >= focus_until
             ):
                 node = visit(root)
                 if node is None:
                     stop = "sampled_frontier_exhausted"
                     break
-                focus_until = min(horizon, node.depth + cfg.lookahead)
+                focus_until = min(horizon, used(node) + cfg.lookahead)
             raw = list(
                 policy.propose(
                     node.env, cfg.children * cfg.overgenerate, rng.randrange(2**31)
@@ -281,7 +285,7 @@ class TreeSearch:
                     if invalid
                     else gain
                     + (
-                        cfg.efficiency_bonus * (horizon - child.depth) / horizon
+                        cfg.efficiency_bonus * (horizon - used(child)) / horizon
                         if gain
                         else 0
                     )

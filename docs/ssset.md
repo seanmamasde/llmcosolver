@@ -1,8 +1,9 @@
 # Budget-best-v1 profile
 
 `llmcosolver.ssset` preserves the menu-index Salem-Spencer protocol for existing
-LoRA/Adam checkpoints. Domain transitions, incremental feasibility and prompts
-live in `extremal.problems.salem_spencer.search`.
+LoRA/Adam checkpoints. Incremental AP feasibility lives in
+`extremal.problems.salem_spencer.state`. The historical state/action/prompt
+adapters and feature policy live in `llmcosolver.ssset.domain`.
 
 ## Entry points
 

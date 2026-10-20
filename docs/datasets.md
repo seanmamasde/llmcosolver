@@ -1,16 +1,32 @@
-# Geometric repair datasets
+# Datasets
 
-CPU-generated finite-pool repair trajectories with exact feasible teacher witnesses.
+## Primary witnesses
+
+The [exact solvers](../solvers/README.md) produce integer sets and exact Gram/Seidel
+witnesses with explicit optimality and enumeration scope. Primary exports are in
+each extremal problem's `data/witnesses/` directory:
+
+| Problem | Parameters | Witness rows | Geometric classes across dimensions |
+|---|---|---:|---:|
+| Salem-Spencer | n=1..115 | 32,275 | Integer-labelled sets; reflection counts are separate |
+| Kissing | d=1..8; sampled d=3 family | 1,008 | 1,008 |
+| Equiangular | d=1..8 | 9 | 7 |
+
+Kissing dimensions 5-7 attain published lower bounds; global optimality is open.
+These counts describe collected witnesses, not all unrestricted configurations;
+kissing problems can have continuous families. Permutations are not counted as
+new geometric objects.
+The additional 1,000 K(3)=12 witnesses are exact rational samples from one continuous
+neighborhood. The training sampler balances n/dimension before selecting a row.
+Bounded restricted-pool censuses remain under `solvers/results/`.
+
+## Repair trajectories
 
 | Dataset | Trajectories | Actions | Jammed roots requiring removals |
 |---|---:|---:|---:|
 | Kissing |4094|92054|4084|
 | Equiangular primary |3281|9857|8|
 | Equiangular rank-constrained supplement |2032|7643|466|
-
-**Total:9407 trajectories,109554 actions.** All three completed datasets were
-independently fully replayed and exactly reverified with the current reader;
-validation counts match generation counts.
 
 ## Format
 

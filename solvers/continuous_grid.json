@@ -1,0 +1,16 @@
+{
+  "kissing_new": [
+    {"dimension": 9, "pool": "norm4", "copies": 1},
+    {"dimension": 10, "pool": "norm4", "copies": 1},
+    {"dimension": 11, "pool": "norm4", "copies": 1},
+    {"dimension": 12, "pool": "norm4", "copies": 1}
+  ],
+  "kissing_shards": 4,
+  "equiangular_search": [
+    {"alpha": "1/5", "dimensions": [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]},
+    {"alpha": "1/7", "dimensions": [12, 13, 14, 15, 16, 17, 18]}
+  ],
+  "samples_per_extension": 8192,
+  "reservoir_capacity": 512,
+  "golden_seeds": true
+}

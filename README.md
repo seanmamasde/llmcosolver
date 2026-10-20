@@ -6,6 +6,10 @@ Problem mathematics belongs in the sibling [`extremal`](../extremal) package.
 This package supplies search, policy adapters, and learning. Models and datasets
 stay outside Git.
 
+For the common primary-witness workflow, see [witness-driven training](docs/witness_training.md).
+`llmcosolver train --problem NAME --config CONFIG --inspect` checks the selected
+data, grammar and budgets before loading a model.
+
 ## Install and run on CPU
 
 ```bash
@@ -85,6 +89,9 @@ The generic API uses stable pool IDs, complete environment keys and sequential
 per-tree policy requests. The separate `llmcosolver.ssset` profile preserves the
 menu-index `budget-best-v1` protocol, batched vLLM requests, SFT/RL losses and
 LoRA/Adam checkpoint format. See [docs/ssset.md](docs/ssset.md).
+
+The [Gemma4 experiment example](examples/gemma4_ssset/README.md) provides SFT,
+RL, and evaluation commands with local model/data/checkpoint paths.
 
 ## Local neural policies and training
 

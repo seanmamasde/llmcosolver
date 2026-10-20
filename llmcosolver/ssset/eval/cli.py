@@ -13,6 +13,7 @@ def main():
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--targets", type=int, nargs="+", required=True)
     parser.add_argument("--checkpoint", type=int, required=True)
+    parser.add_argument("--seed", type=int, default=1729)
     parser.add_argument(
         "--bridges", type=Path, help="prior n_N.json results for skipped targets"
     )

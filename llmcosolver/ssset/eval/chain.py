@@ -66,9 +66,25 @@ def wait_for(paths, session, deadline):
         time.sleep(0.5)
 
 
+def configure_shard_caches(root, shard):
+    """Independent single-GPU engines must not race over rank_0 compile caches."""
+    root = Path(root).resolve() / f"shard{shard}"
+    for key, name in (
+        ("TRITON_CACHE_DIR", "triton"),
+        ("TORCHINDUCTOR_CACHE_DIR", "inductor"),
+        ("VLLM_CACHE_ROOT", "vllm"),
+    ):
+        path = root / name
+        path.mkdir(parents=True, exist_ok=True)
+        os.environ[key] = str(path)
+
+
 def worker(args, shard, shards, session):
     # torchrun coordinates launch only. vLLM must receive a single GPU and no
     # training process-group environment, just like an isolated rollout worker.
+    configure_shard_caches(
+        os.environ.get("SSSET_EVAL_CACHE_DIR", args.output / "jit"), shard
+    )
     from ..train.bootstrap import _bootstrap_rank_local_cuda_for_vllm
 
     os.environ["TG_USE_VLLM"] = "1"
@@ -107,6 +123,7 @@ def worker(args, shard, shards, session):
     if not initial or not all(s and is_valid(s, args.targets[0] - 1) for s in initial):
         raise ValueError("initial seeds must be nonempty feasible predecessor sets")
     config = tree_config()
+    base_seed = getattr(args, "seed", 1729)
     horizon = config.max_depth_H
     tokenizer = AutoTokenizer.from_pretrained(str(args.model), local_files_only=True)
     engine = LLM(
@@ -216,7 +233,7 @@ def worker(args, shard, shards, session):
             seeds = seed_info["sets"]
             known = get_optimal_size(n)
             reference = int(known if known is not None else get_optimal_size(211))
-            order = seed_order(len(seeds), 1729 + shard * 7919, n)
+            order = seed_order(len(seeds), base_seed + shard * 7919, n)
             target = session / f"shard{shard}" / f"n_{n}"
             target.mkdir(parents=True, exist_ok=True)
             progress = dict(
@@ -253,7 +270,7 @@ def worker(args, shard, shards, session):
                             "optimal": reference,
                             "steps_remaining": horizon,
                         },
-                        1729 + shard * 1000003 + progress["trees_run"] + i,
+                        base_seed + shard * 1000003 + progress["trees_run"] + i,
                     )
                     for i, seed in enumerate(selected)
                 ]

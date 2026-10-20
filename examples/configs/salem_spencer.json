@@ -1,0 +1,11 @@
+{
+  "train_size_range": [1, 115],
+  "eval_size_range": [116, 211],
+  "episode": {"empty_probability": 0.25},
+  "search": {"horizon": 192, "lookahead": 80, "children": 8, "expansions": 960},
+  "rollout": {"context": 8192, "new_tokens": 24},
+  "loss": {"microbatch": 1},
+  "roots_per_rank": 1,
+  "expert_actions_per_rank": 64,
+  "lr": 0.000003
+}

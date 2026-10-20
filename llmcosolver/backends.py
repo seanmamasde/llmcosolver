@@ -28,6 +28,10 @@ def stop_ids(model, tokenizer):
     return {int(x) for x in values if x is not None}
 
 
+class ContextBudgetExceeded(ValueError):
+    """The exact environment state cannot fit without truncating its representation."""
+
+
 def prompt_ids(tokenizer, env, context=8192, new_tokens=24, candidate_limit=64):
     limit = candidate_limit
     while True:
@@ -46,7 +50,7 @@ def prompt_ids(tokenizer, env, context=8192, new_tokens=24, candidate_limit=64):
         if len(ids) + new_tokens <= context:
             return tuple(map(int, ids))
         if limit == 0:
-            raise ValueError(
+            raise ContextBudgetExceeded(
                 "State itself exceeds context; supply a compact environment renderer or a larger context"
             )
         limit //= 2
