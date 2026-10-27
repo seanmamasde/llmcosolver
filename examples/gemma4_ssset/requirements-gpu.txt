@@ -1,4 +1,4 @@
-torch==2.11.0+cu129
+torch==2.13.0
 transformers==5.14.1
 peft==0.20.0
 accelerate==1.14.0
