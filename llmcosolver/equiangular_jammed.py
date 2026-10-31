@@ -123,22 +123,22 @@ class Curriculum:
 
     def teachers(self, groups, roots, seed):
         ids = failed_teacher_ids(groups, roots)
-        rows = []
+        paths = []
         for ident in ids:
             if ident not in self.teacher_cache:
                 t = self.by_id[ident]
                 if len(self.teacher_cache) >= 16:
                     self.teacher_cache.pop(next(iter(self.teacher_cache)))
                 self.teacher_cache[ident] = teacher_rows(t["root"], t["actions"], t["target_size"])
-            rows.extend(self.teacher_cache[ident])
+            paths.append(self.teacher_cache[ident])
         rng = random.Random(seed)
         limit = self.cfg["expert_actions_per_rank"]
         # Keep the first REMOVE of each failed root represented; sample the
         # remaining path decisions instead of updating on unrelated witnesses.
-        first = [self.teacher_cache[i][0] for i in ids]
-        remainder = [r for i in ids for r in self.teacher_cache[i][1:]]
+        first = [path[0] for path in paths]
+        remainder = [r for path in paths for r in path[1:]]
         selected = first[:limit] + rng.sample(remainder, min(len(remainder), max(0, limit-len(first))))
-        return selected, {"failed_roots": len(ids), "teacher_actions_available": len(rows),
+        return selected, {"failed_roots": len(ids), "teacher_actions_available": sum(map(len,paths)),
                           "teacher_actions_selected": len(selected)}
 
     def fixed_probes(self, options):

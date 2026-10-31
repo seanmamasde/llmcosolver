@@ -62,3 +62,17 @@ def test_fixed_probes_use_jammed_root_and_improvement_target():
     assert all(case["target_size"] == len(root["solution"]["seidel"])+1 for case in manifest["cases"])
     assert all(case["root_bucket"] == "strict_jammed" for case in manifest["cases"])
     with pytest.raises(ValueError): c.fixed_probes({**options,"time_fraction":.1})
+
+
+def test_teacher_cache_eviction_does_not_drop_current_failed_root():
+    root,actions,target=jammed_fixture()
+    c=Curriculum.__new__(Curriculum)
+    c.cfg={"expert_actions_per_rank":32}
+    c.by_id={"old":{"root":root,"actions":actions,"target_size":target},
+             "new":{"root":root,"actions":actions,"target_size":target}}
+    path=teacher_rows(root,actions,target)
+    c.teacher_cache={"old":path,**{str(i):path for i in range(15)}}
+    group={"complete":True,"initial_size":len(root["solution"]["seidel"]),
+           "best_sizes":[len(root["solution"]["seidel"])]*2}
+    rows,stats=c.teachers([group,group],[{"trajectory_id":"old"},{"trajectory_id":"new"}],seed=1)
+    assert stats["failed_roots"]==2 and rows[0]["kind"]==rows[1]["kind"]=="REMOVE"

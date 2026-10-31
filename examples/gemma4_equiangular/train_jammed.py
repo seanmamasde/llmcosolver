@@ -27,7 +27,7 @@ from llmcosolver.models import load_lora
 from llmcosolver.online_rl import checkpoint, disk_metrics, disk_stop_reason
 from llmcosolver.rollout_process import SubprocessVllmPolicy, file_digest
 from llmcosolver.search_probes import bind_probe_state, digest, evaluate_fixed_probes, probe_due
-from llmcosolver.search_trace import SearchTrace, json_value
+from llmcosolver.search_trace import json_value
 from llmcosolver.supervised_sft import atomic_json, encode_row
 from llmcosolver.training import Trainer, TrainConfig
 
@@ -124,6 +124,7 @@ def main():
             if rank == 0: atomic_json(out/"migration.json",migrated)
         trainer.data_state = identity
         parent_round = cfg["parent_round"]
+        if trainer.round < parent_round: raise ValueError("checkpoint predates declared curriculum parent")
         if rank == 0:
             logger = wandb.init(project=cfg["wandb_project"],entity=cfg["wandb_entity"],id=cfg["wandb_id"],
                                 name=cfg["run_name"],resume="must" if continuing else "allow",mode="online",dir=str(out),config=None if continuing else cfg)
