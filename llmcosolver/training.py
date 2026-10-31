@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .api import SearchConfig
 from .learning import LossConfig, examples_from_tree, update
-from .search import search
+from .search import LEGACY_SEARCH_SEMANTICS, SEARCH_SEMANTICS, search
 
 
 def adapter_signature(model):
@@ -35,6 +35,7 @@ class TrainConfig:
     max_policy_examples: int = 256
     seed: int = 17
     expert_train_mode: bool = False
+    informative_only: bool = False
 
     def __post_init__(self):
         if (
@@ -69,6 +70,7 @@ class Trainer:
         self.reference_id = reference_id
         self.data_state = {}
         self.evaluation_state = {}
+        self.search_migrations = []
         self.search_config, self.loss_config, self.config = (
             search_config,
             loss_config,
@@ -138,6 +140,8 @@ class Trainer:
             for result in results
             for sample in examples_from_tree(result, self.tokenizer)
         ]
+        if self.config.informative_only:
+            samples = [x for x in samples if x.imitation_weight or abs(x.advantage) > 1e-8]
         if len(samples) > self.config.max_policy_examples:
             samples = random.Random(self.config.seed + self.round).sample(
                 samples, self.config.max_policy_examples
@@ -204,6 +208,8 @@ class Trainer:
                 "trainable_state": trainable,
                 "optimizer": self.optimizer.state_dict(),
                 "search_config": asdict(self.search_config),
+                "search_semantics": SEARCH_SEMANTICS,
+                "search_migrations": self.search_migrations,
                 "loss_config": asdict(self.loss_config),
                 "train_config": asdict(self.config),
                 "base_model": getattr(
@@ -221,13 +227,19 @@ class Trainer:
         if dist:
             dist.barrier()
 
-    def load(self, path):
+    def load(self, path, *, migrate_search_from=None):
         import torch
 
         state = torch.load(path, map_location="cpu", weights_only=True)
         if state["format"] != "llmcosolver.resume.v1":
             raise ValueError("unsupported checkpoint")
+        previous_search = state.get("search_semantics", LEGACY_SEARCH_SEMANTICS)
+        migrating = previous_search != SEARCH_SEMANTICS
+        if migrating and not (previous_search == migrate_search_from == LEGACY_SEARCH_SEMANTICS):
+            raise ValueError("search semantics changed; an explicit migration is required")
         state["train_config"].setdefault("expert_train_mode", False)
+        state["train_config"].setdefault("informative_only", False)
+        state["search_config"].setdefault("policy_prior", False)
         for key, config in (
             ("search_config", self.search_config),
             ("loss_config", self.loss_config),
@@ -253,3 +265,9 @@ class Trainer:
         self.round = state["round"]
         self.data_state = state["data_state"]
         self.evaluation_state = state.get("evaluation_state", {})
+        self.search_migrations = state.get("search_migrations", [])
+        if migrating:
+            self.search_migrations.append(dict(from_semantics=previous_search, to_semantics=SEARCH_SEMANTICS,
+                                               at_round=self.round))
+            if self.evaluation_state:
+                self.evaluation_state = {**self.evaluation_state, "search_semantics": SEARCH_SEMANTICS}

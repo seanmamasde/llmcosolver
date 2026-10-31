@@ -54,13 +54,14 @@ class Policy(Protocol):
 @dataclass(frozen=True)
 class SearchConfig:
     horizon: int = 192
-    lookahead: int = 80
+    lookahead: int = 80  # Maximum charged turns AND inference calls per focus window.
     children: int = 8
     expansions: int = 960
     resamples: int = 2
     overgenerate: int = 3
     max_nodes: int = 12288
     exploration: float = 0.4
+    policy_prior: bool = False
     efficiency_bonus: float = 0.25
     invalid_reward: float = -1.0
     force_kinds: tuple[str, ...] = ("ADD", "REMOVE", "SIGN", "COMMIT", "DELETE")

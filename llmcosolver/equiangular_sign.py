@@ -30,7 +30,9 @@ def environment(row):
     env = SignEnv(get_problem("equiangular_lines", **row["parameters"]),
                   horizon=row["horizon"], max_lines=row["max_points"])
     env.reset(seed=row.get("seed"), options={"seidel": row["solution"]["seidel"],
-                                             "pending": row.get("pending", ())})
+                                             "pending": row.get("pending", ()),
+                                             "best": row.get("best_solution", row["solution"])["seidel"],
+                                             "initial_size": row.get("initial_size", len(row["solution"]["seidel"]))})
     env.limit_budget(row["remaining"])
     return env
 
@@ -130,10 +132,13 @@ def action_row(record, category, rng, *, horizon=192, max_points=64, max_state_l
         state, action = prefix(matrix, n), {"action": "STOP"}
     else:
         raise ValueError("unknown demonstration category")
+    minimum_turns = 1 if category == "STOP" else n-len(state)+(2 if category == "REMOVE" else 0)
+    if minimum_turns > horizon:
+        raise Unavailable
     row = {"schema": "equiangular.sign-sft.v1", "problem": "equiangular_lines",
            "parameters": {"dimension": d, "alpha": alpha},
            "solution": {"seidel": [list(r) for r in state], "alpha": alpha}, "pending": list(pending),
-           "remaining": rng.randint(1, horizon), "horizon": horizon, "max_points": max_points,
+           "remaining": rng.randint(minimum_turns, horizon), "horizon": horizon, "max_points": max_points,
            "category": category, "kind": action["action"], "action": action,
            "source_geometry": record["geometry_class"], "source_size": n,
            "source_status": record["global_status"], "on_policy": False}

@@ -38,6 +38,9 @@ def main():
             print("NCCL_SMOKE_PASSED", json.dumps(places), flush=True)
         dist.barrier()
         dist.destroy_process_group()
+    elif cfg.get("stage") == "sft":
+        from llmcosolver.supervised_sft import train
+        train(cfg)
     else:
         from llmcosolver.online_rl import train
         train(cfg)

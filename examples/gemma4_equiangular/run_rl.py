@@ -74,7 +74,7 @@ def main():
                     f"--nnodes={len(cfg['nodes'])}", f"--nproc-per-node={cfg['gpus_per_node']}",
                     f"--node-rank={args.node_rank}", f"--master-addr={cfg['master_addr']}",
                     f"--master-port={cfg['master_port'] + int(args.smoke)}", "--max-restarts=0",
-                    str(Path(__file__).with_name("rl_entry.py"))]
+                     str(Path(cfg.get("runtime_entry", Path(__file__).with_name("rl_entry.py"))))]
         os.execvp(command[0], command)
     require_owner(own)
     extra = ["--smoke"] if args.smoke else []

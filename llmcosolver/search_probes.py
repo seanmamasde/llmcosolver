@@ -6,11 +6,13 @@ import hashlib
 import json
 from pathlib import Path
 import random
+import shutil
 import time
 
 from .api import SearchConfig
 from .backends import ContextBudgetExceeded
-from .search import search
+from .search import SEARCH_SEMANTICS, search
+from .search_trace import SearchTrace
 from .supervised_sft import atomic_json
 
 
@@ -21,7 +23,10 @@ def digest(value):
 def bind_probe_state(trainer, manifest, options, output, *, write=True):
     """Adding evaluation to an older checkpoint does not alter training identity."""
     expected = dict(format="fixed-search-probes.v1", manifest_sha256=digest(manifest),
-                    interval=options.get("interval"), max_seconds=options["max_seconds"])
+                    interval=options.get("interval"), max_seconds=options["max_seconds"],
+                    search_semantics=SEARCH_SEMANTICS)
+    if options.get("per_root_seconds"):
+        expected["per_root_seconds"] = options["per_root_seconds"]
     if "time_fraction" in options:
         expected["time_fraction"] = options["time_fraction"]
     previous = getattr(trainer, "evaluation_state", {})
@@ -71,7 +76,8 @@ def evaluation_context(model):
         np.random.set_state(numpy_state)
 
 
-def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, deadline=None):
+def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, deadline=None, per_root_seconds=None,
+                     trace_directory=None, completed_round=None):
     """Return compact results, never Examples, teachers, or optimizer updates."""
     config = SearchConfig(**manifest["search"])
     records = []
@@ -80,22 +86,61 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
         try:
             if external:
                 policy.begin_rollout(model)
+            if trace_directory is not None and rank == 0:
+                directory = Path(trace_directory)
+                directory.mkdir(parents=True, exist_ok=True)
+                export = getattr(policy, "export_path", None)
+                if export is not None:
+                    shutil.copytree(export, directory / "adapter")
+                sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                           for p in Path(__file__).parent.glob("*.py")}
+                for name in ("api.py", "search.py", "search_trace.py", "inspect_search_trace.py", "search_probes.py", "backends.py", "rollout_process.py", "supervised_sft.py", "learning.py", "training.py"):
+                    destination = directory / "source" / name
+                    destination.parent.mkdir(exist_ok=True)
+                    shutil.copyfile(Path(__file__).with_name(name), destination)
+                atomic_json(directory / "metadata.json", dict(format="fixed-search-probe-traces.v1",
+                    search_semantics=SEARCH_SEMANTICS,
+                    manifest=manifest, policy_completed_round=completed_round, world_size=world,
+                    adapter_sha256=getattr(policy, "adapter_sha256", None), source_sha256=sources,
+                    runtime_config=getattr(policy, "cfg", None),
+                    created_at=time.time(), retention="all cases and rounds; no rotation",
+                    timing="same walltime cap; capture overhead included, compression after each search"))
             for case in manifest["cases"][rank::world]:
                 row = dict(id=case["id"], cohort=case["cohort"], dimension=case["dimension"],
                            angle=case["angle"], root_bucket=case["root_bucket"],
                            target_size=case["target_size"], target_kind=case["target_kind"],
                            initial_size=case["initial_size"], seed=case["seed"], complete=False)
+                row.update({key: case[key] for key in ("global_lower", "global_upper", "global_optimum", "fixed_angle_upper") if key in case})
                 if deadline is not None and time.time() >= deadline:
                     records.append({**row, "stop_reason": "not_started_deadline"})
                     continue
                 env = make_env(case["root"])
                 start = time.monotonic()
                 before = dict(getattr(policy, "stats", {}))
+                trace = SearchTrace(case=case, rank=rank, world_size=world, completed_round=completed_round,
+                                    adapter_sha256=getattr(policy, "adapter_sha256", None)) if trace_directory else None
+                previous_trace = getattr(policy, "trace", None)
                 try:
-                    result = search(env, policy, config, seed=case["seed"], deadline=deadline)
+                    cutoff = min(deadline or float("inf"), time.time()+per_root_seconds) if per_root_seconds else deadline
+                    if trace is not None:
+                        policy.trace = trace
+                    result = search(env, policy, config, seed=case["seed"], deadline=cutoff, trace=trace)
                 except ContextBudgetExceeded:
                     records.append({**row, "stop_reason": "context_budget", "seconds": time.monotonic()-start})
+                    if trace is not None:
+                        trace("error", type="ContextBudgetExceeded")
                     continue
+                except BaseException as error:
+                    if trace is not None:
+                        trace("error", type=type(error).__name__, message=str(error))
+                    raise
+                finally:
+                    search_seconds = time.monotonic()-start
+                    if trace is not None:
+                        policy.trace = previous_trace
+                        archive = trace.save(Path(trace_directory) / f"{case['id']}.jsonl.gz")
+                        if records and records[-1]["id"] == case["id"]:
+                            records[-1]["trace"] = archive
                 summary = result.summary()
                 best = summary["best_objective"]
                 if best < case["initial_size"]:
@@ -114,7 +159,8 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
                     "policy_edges": len(observed), "invalid_policy_edges": sum(n.invalid for n in observed),
                     "best_path_synthetic_edges": synthetic_edges,
                     "generated_tokens": after.get("generated_tokens", 0)-before.get("generated_tokens", 0),
-                    "seconds": time.monotonic()-start})
+                    "seconds": search_seconds,
+                    **({"trace": archive} if trace is not None else {})})
         finally:
             if external:
                 policy.end_rollout()
@@ -131,6 +177,7 @@ def aggregate_probes(manifest, records, completed_round):
     for cohort, rows in groups.items():
         prefix = f"probe_{cohort}_fixed/"
         done = [r for r in rows if r["complete"]]
+        attempted = [r for r in rows if "best_size" in r]
         metrics.update({prefix+"policy_completed_round": completed_round,
                         prefix+"roots_planned_global": len(rows),
                         prefix+"roots_evaluated_global": sum(r["stop_reason"] != "not_started_deadline" for r in rows),
@@ -138,6 +185,24 @@ def aggregate_probes(manifest, records, completed_round):
                         prefix+"complete_fraction": len(done)/len(rows),
                         prefix+"generated_tokens": sum(r.get("generated_tokens", 0) for r in rows),
                         prefix+"initial_ratio_mean": sum(r["initial_size"]/r["target_size"] for r in rows)/len(rows)})
+        if attempted:
+            metrics[prefix+"anytime_best_seen_ratio_mean"] = sum(r["best_size"]/r["target_size"] for r in attempted)/len(attempted)
+            metrics[prefix+"anytime_target_reached_fraction"] = sum(r["best_size"] >= r["target_size"] for r in attempted)/len(attempted)
+            metrics[prefix+"anytime_target_hits"] = sum(r["best_size"] >= r["target_size"] for r in attempted)
+            metrics[prefix+"global_lower_ratio_mean"] = sum(r["best_size"]/r["global_lower"] for r in attempted if r.get("global_lower"))/max(1, sum(bool(r.get("global_lower")) for r in attempted))
+            exact = [r for r in attempted if r.get("global_optimum")]
+            if exact:
+                metrics[prefix+"global_optimum_reached_fraction"] = sum(r["best_size"] >= r["global_optimum"] for r in exact)/len(exact)
+                impossible = [r for r in exact if r.get("fixed_angle_upper") is not None
+                              and r["fixed_angle_upper"] < r["global_optimum"]]
+                metrics[prefix+"global_target_cases"] = len(exact)
+                metrics[prefix+"global_target_impossible_at_fixed_angle"] = len(impossible)
+                eligible = [r for r in exact if r.get("fixed_angle_upper") is not None
+                            and r["fixed_angle_upper"] >= r["global_optimum"]]
+                metrics[prefix+"global_target_not_ruled_out_cases"] = len(eligible)
+                if eligible:
+                    metrics[prefix+"global_hits_on_not_ruled_out_fraction"] = sum(
+                        r["best_size"] >= r["global_optimum"] for r in eligible)/len(eligible)
         if not done:
             continue
         average = lambda fn: sum(fn(r) for r in done)/len(done)
@@ -167,11 +232,16 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
 
     started = time.monotonic()
     deadline = min(cutoff, time.time()+options["max_seconds"])
+    attempt = time.time_ns()
     if dist.is_initialized():
-        value = [deadline if rank == 0 else None]
+        value = [deadline if rank == 0 else None, attempt if rank == 0 else None]
         dist.broadcast_object_list(value, src=0)
-        deadline = value[0]
-    local = run_local_probes(model, policy, manifest, make_env, rank=rank, world=world, deadline=deadline)
+        deadline, attempt = value
+    traces = (Path(output) / "probes/traces" / f"round_{completed_round:06d}" / str(attempt)
+              if options.get("retain_traces") else None)
+    local = run_local_probes(model, policy, manifest, make_env, rank=rank, world=world, deadline=deadline,
+                            per_root_seconds=options.get("per_root_seconds"), trace_directory=traces,
+                            completed_round=completed_round)
     payload = dict(records=local, adapter_sha256=getattr(policy, "adapter_sha256", None), seconds=time.monotonic()-started)
     gathered = [None]*world
     if dist.is_initialized():
@@ -187,8 +257,11 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
     if rank == 0:
         slot = (completed_round//options.get("interval", 1)) % options.get("save_slots", 2)
         result = dict(format="fixed-search-probe-results.v1", manifest_sha256=digest(manifest),
+                      search_semantics=SEARCH_SEMANTICS,
                       policy_completed_round=completed_round, adapter_sha256=payload["adapter_sha256"],
                       evaluated_at=time.time(), metrics=metrics, results=records)
         atomic_json(Path(output) / "probes" / f"slot{slot}.json", result)
         atomic_json(Path(output) / "probes/latest.json", {k: v for k, v in result.items() if k != "results"})
+        if traces is not None:
+            atomic_json(traces / "results.json", result)
     return metrics

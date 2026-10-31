@@ -163,3 +163,81 @@ def test_resume_rejects_changed_adapter_scaling(tmp_path):
     }
     with pytest.raises(ValueError, match="adapter configuration"):
         trainer.load(path)
+
+
+def test_search_semantics_migration_is_explicit_and_preserves_adam(tmp_path):
+    from llmcosolver.search import LEGACY_SEARCH_SEMANTICS, SEARCH_SEMANTICS
+
+    model = TinyLM()
+    optimizer = torch.optim.Adam(model.parameters())
+    trainer = Trainer(model, optimizer, None, loss_config=LossConfig(kl=0))
+    update(model, optimizer, [Example((1,), (2,), imitation_weight=1)], LossConfig(kl=0))
+    trainer.round = 108
+    trainer.evaluation_state = {"manifest_sha256": "same-roots", "max_seconds": 1500}
+    path = tmp_path / "legacy.pt"
+    trainer.save(path)
+    state = torch.load(path, weights_only=True)
+    state.pop("search_semantics")
+    torch.save(state, path)
+    with pytest.raises(ValueError, match="explicit migration"):
+        trainer.load(path)
+    trainer.load(path, migrate_search_from=LEGACY_SEARCH_SEMANTICS)
+    assert trainer.round == 108
+    assert all(torch.equal(p, state["trainable_state"][name]) for name, p in model.named_parameters())
+    assert all(torch.equal(value, optimizer.state_dict()["state"][key][name])
+               for key, values in state["optimizer"]["state"].items() for name, value in values.items())
+    assert trainer.evaluation_state["manifest_sha256"] == "same-roots"
+    assert trainer.evaluation_state["search_semantics"] == SEARCH_SEMANTICS
+    assert trainer.search_migrations == [dict(from_semantics=LEGACY_SEARCH_SEMANTICS,
+                                             to_semantics=SEARCH_SEMANTICS, at_round=108)]
+    trainer.save(tmp_path / "migrated.pt")
+    trainer.load(tmp_path / "migrated.pt")
+    assert len(trainer.search_migrations) == 1
+
+
+def test_empty_policy_batch_preserves_adam_then_expert_updates():
+    model = TinyLM()
+    optimizer = torch.optim.AdamW(model.parameters())
+    expert = Example((1,), (2,), imitation_weight=1)
+    update(model, optimizer, [expert], LossConfig(kl=0))
+    weights, adam = copy.deepcopy(model.state_dict()), copy.deepcopy(optimizer.state_dict())
+    assert update(model, optimizer, [], LossConfig(kl=0))["optimizer_steps"] == 0
+    assert all(torch.equal(v, model.state_dict()[k]) for k, v in weights.items())
+    assert all(torch.equal(value, optimizer.state_dict()["state"][key][name])
+               for key, values in adam["state"].items() for name, value in values.items())
+    assert update(model, optimizer, [expert], LossConfig(kl=0))["optimizer_steps"] == 1
+    assert all(int(s["step"]) == 2 for s in optimizer.state.values())
+
+
+def test_loss_trace_preserves_update_and_exact_example_mapping():
+    torch.manual_seed(7)
+    a,b = TinyLM(),TinyLM()
+    b.load_state_dict(a.state_dict())
+    data = samples(a)
+    events=[]
+    config=LossConfig(kl=0,microbatch=1)
+    update(a,torch.optim.AdamW(a.parameters()),data,config)
+    result=update(b,torch.optim.AdamW(b.parameters()),data,config,
+                  trace=lambda event,**value:events.append({"event":event,**value}))
+    assert all(torch.equal(p,q) for p,q in zip(a.parameters(),b.parameters()))
+    assert [e["examples"][0] for e in events if e["event"]=="loss_batch"] == data
+    assert events[-1]["preclip_norm"] == result["gradient_norm"]
+    assert events[-1]["parameter_change_norm"] > 0
+    assert events[-1]["clipped_gradient_dot_change"] < 0
+    assert any(e["event"]=="gradients" and e["parameters"] for e in events)
+
+
+def test_informative_filter_runs_before_example_cap(monkeypatch):
+    import llmcosolver.training as training
+    from llmcosolver.training import TrainConfig
+
+    items = [Example((1,), (2,), (0.0,), 0.0) for _ in range(100)]
+    items += [Example((1,), (3,), (0.0,), 1.0), Example((1,), (4,), imitation_weight=1)]
+    seen = []
+    monkeypatch.setattr(training, "search", lambda *a, **kw: SimpleNamespace(summary=lambda: {}))
+    monkeypatch.setattr(training, "examples_from_tree", lambda *a: items)
+    monkeypatch.setattr(training, "update", lambda m, o, samples, *a, **kw: seen.extend(samples) or {})
+    trainer = Trainer(TinyLM(), None, None,
+        train_config=TrainConfig(rl_updates=1, expert_updates=0, max_policy_examples=2, informative_only=True))
+    trainer.step([object()])
+    assert len(seen) == 2 and all(x.advantage or x.imitation_weight for x in seen)

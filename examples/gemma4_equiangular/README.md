@@ -1,5 +1,56 @@
 # Gemma4 equiangular-line SFT and online RL
 
+## Exact sign repair training
+
+`llmcosolver.equiangular_repair` builds complete, replay-verified teacher paths.
+It retains a witness prefix, adds other legal lines until jammed below the target,
+then removes the distractors and reconstructs the larger source witness. Candidate
+order is shuffled, and every teacher suffix fits the displayed remaining budget.
+Current matrix, pending signs, best witness and initial cardinality round-trip in
+each action record. These are shortest-to-the-retained-prefix recipes, not claims
+of globally shortest repair or optimal intermediate decisions.
+
+```bash
+python -m llmcosolver.equiangular_repair \
+  --witnesses datasets/SNAPSHOT/fixed_angle_best.jsonl.gz \
+  --out datasets/REPAIR_ACTIONS --train-trajectories 96 --eval-trajectories 12
+```
+
+The angle grid includes the exact algebraic `1/sqrt(5)` case. `SignEnv` supports
+that field and the rational angles without floating-point rank certificates.
+Training uses d2-14; d15-18 remain OOD. The environment cap is64lines. Full-source
+geometry classes are disjoint across splits; shared construction lineage and
+small subconfigurations may remain. Witness angles define conditional tasks;
+the model does not choose an angle during an episode.
+
+Use `llmcosolver.equiangular_repair:environment` and
+`llmcosolver.equiangular_repair:Curriculum` in the run configuration. Roots and
+experts sample dimension first, weight scopes capable of reaching the global
+reference, then sample repair/construction trajectories. `repair_probability`
+is conditional on repairs being available in that scope. Experts sample an action
+from a complete training trajectory and never enter PPO.
+
+`search.policy_prior=true` retains raw proposal counts as a smoothed branch prior
+for selection and lookahead ordering. Force only ADD/REMOVE for this recipe;
+forcing both PLUS/MINUS defeats sign proposal selection. `training.informative_only`
+filters zero-advantage policy examples before the per-rank cap. Synthetic positive
+imitation is retained. Free sign decisions still cost model expansion calls,
+while completed lines/removals consume the action horizon.
+
+Fixed probes support repeated seeds, per-root time limits, best-seen restoration,
+global-reference metrics and anytime scores for incomplete searches. Keep the
+RandomPolicy baseline on the same manifest and report completion rates. The
+online loop can archive improved exact presentations and replay-checked paths
+under `witnesses/`; these hashes do not claim switching/permutation uniqueness or
+mathematical novelty. Archived paths are off-policy data and never fed into PPO.
+
+The multi-node `run_rl.py` launcher also accepts `stage: sft` to run the existing
+supervised trainer on the same allocation-owned process group. Complete fresh
+SFT, merge it as the frozen reference, then initialize a fresh RL adapter and Adam.
+Run `--smoke` on every node before training to verify NCCL and allocation cgroups.
+All machine paths, allocation IDs, dataset manifests and W&B IDs stay in ignored
+run configurations. The following sections describe the earlier full-row recipe.
+
 This example uses a frozen snapshot of the exact EQL collectors. The first SFT
 warmup learns full Seidel-row ADD, REMOVE and STOP actions from feasible witness
 states. Training and evaluation angles and dimension ranges are explicit.
@@ -179,4 +230,98 @@ probe changes. Model stopping tokens are included in the probe manifest.
 `probes/manifest.json` and `enablement.json` identify the frozen suite and its
 introduction round. `probes/latest.json` summarizes the latest evaluation; two
 rotating `slot*.json` files keep per-root results and verified best witnesses.
-No unbounded probe tree history is retained. Checkpoints are saved after probes.
+Checkpoints are saved after probes.
+
+Set `probe.retain_traces: true` for diagnosis. Every evaluated case is retained in
+`probes/traces/round_NNNNNN/<attempt>/` as compressed JSONL, with the fixed manifest,
+adapter checksum and exported adapter, source snapshots, and complete results.
+Repeated evaluations of the same round use separate attempt directories. These
+files are never rotated; include their growth in `max_run_gib` and disk reserves.
+
+Each trace records exact states and environment keys, parent/canonical links,
+all model proposals before deduplication, candidate filtering and synthetic
+fallbacks, selection scores, budgets, and changes to visits/values after every
+backup. The subprocess vLLM backend also records actual chat messages and prompt
+IDs, decoded prompts, raw response tokens including stop tokens, token logprobs,
+finish reasons, sampling seeds, and loaded adapter identity. `tree` events contain
+node deltas: merge each event's fields by node ID to reconstruct the full tree.
+
+Capture uses memory during the timed search; JSON compression happens after each
+case. The original walltime cap still applies, so tracing overhead can reduce the
+number of expansions. Compare actual calls as well as scores, and use the saved
+models and seeds for subsequent controlled replays. Old summary-only evaluations
+cannot supply raw candidates retrospectively.
+
+Verify a captured case by replaying every edge with the configured environment:
+
+```bash
+python -m llmcosolver.inspect_search_trace /path/to/case.jsonl.gz \
+  --environment-factory llmcosolver.equiangular_repair:environment
+```
+
+This checks complete states, environment keys, actual prompt messages, adapter
+identity, transpositions, final backup values, and the reported best witness.
+With tracing enabled, single-action evaluations also retain each teacher target,
+token likelihoods, prompt and raw greedy response under `validation/history/`.
+
+## Search effort and training credit
+
+`call_bounded_focus_matched_returns_v2` bounds each continuous focus window by
+both `lookahead` charged environment turns and `lookahead` inference calls.
+Free sign decisions therefore cannot consume the entire search in one window.
+At a boundary, search switches to another unexpanded, nonterminal, non-alias
+frontier, ranked by search credit, current objective, depth, then sample count.
+This preserves deep partial constructions instead of repeatedly starting shallow
+paths from the root. Ordinary traversal explores existing unexpanded children
+before retrying their parent or preferring a previously explored child.
+
+Search credit still backs up the best observed continuation for navigation.
+Training credit is separate: each branch records its best locally observed
+return against the number of inference calls spent inside its parent-pointer
+subtree. Sibling advantages compare these histories at the smallest common call
+count. Later gains from a more heavily searched branch cannot influence an
+earlier equal-effort comparison. A nonterminal sibling with no local calls makes
+the policy group unknown and ineligible for PPO. True terminal/invalid outcomes
+are already known; canonical aliases do not inherit free training evidence from
+another branch. Synthetic imitation uses the same matched-effort comparison.
+
+Traces expose `local_calls`, `return_history`, `training_credit`,
+`comparison_calls`, and `advantage_ready`. A small comparison budget is a short
+finite-search estimate, not proof of an action's ultimate mathematical value.
+If no policy examples qualify, the optimizer skips that PPO update; expert CE
+still runs. Never create a dummy Adam step to preserve a nominal update count.
+
+Checkpoints and probe result metadata include `search_semantics`. Loading an old
+checkpoint under the new algorithm requires the explicit run option
+`migrate_search_from: turn_focus_final_credit_v1`; the source is preserved and
+the migration round is recorded while restoring adapter and Adam state exactly.
+The original fixed root manifest remains immutable and results identify the new
+search semantics separately. Comparisons across this boundary change the search
+algorithm as well as the checkpoint, and must not be presented as learning-only
+gains. Random baselines using the previous semantics are labelled accordingly.
+
+## Independent group-rollout diagnostics
+
+`llmcosolver.group_rollouts.collect_group` samples independent trajectories from
+one exact root with equal decision caps and true behavior token logprobs. It uses
+the observed best cardinality gain (minus an invalid-action penalty), without an
+efficiency bonus, for group-relative returns. Different sampled outcomes provide
+credit to the sampled actions along their own trajectories. Tied or incomplete
+groups provide no PPO examples; synthetic actions are rejected. Reaching a
+rigorous fixed-angle upper ends a trajectory immediately. The decision cap counts
+free sign decisions, while the environment retains its separate charged budget.
+
+The diagnostic curriculum samples repair/construction phase first, then a
+dimension/angle key, then an unsolved intermediate state from the training split.
+It preserves pending signs and the incumbent witness, and excludes states whose
+best witness already meets the rigorous fixed-angle upper. It does not use
+validation/OOD roots for training. This collector is an explicit alternative
+training contract; the production tree-search contract is not silently replaced.
+
+Probe results now include `anytime_target_reached_fraction` and target counts,
+even when searches hit their walltime cap. The original global-optimum fraction
+is preserved alongside `global_target_cases`,
+`global_target_impossible_at_fixed_angle`, and
+`global_target_not_ruled_out_cases`. "Not ruled out" by an upper bound is not a
+proof of attainable optimum. These denominators explain scope constraints; they
+do not turn unchanged solutions into model improvement.

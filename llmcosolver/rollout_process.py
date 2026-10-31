@@ -86,17 +86,22 @@ def _worker(connection, cfg, model_path, directory, device, parent):
                     gc.collect()
                     torch.cuda.empty_cache()
                     connection.send({"sleeping": True})
-                elif operation == "generate":
-                    params = SamplingParams(n=command["count"], max_tokens=cfg["new_tokens"],
-                        temperature=1.0, top_p=1.0, top_k=-1, logprobs=0, seed=command["seed"],
-                        stop_token_ids=command["stop_ids"])
-                    result = engine.generate([{"prompt_token_ids": command["ids"]}], params,
-                                             lora_request=lora, use_tqdm=False)[0]
-                    if list(result.prompt_token_ids) != command["ids"]:
-                        raise ValueError("inference changed tokenized prompt")
-                    connection.send({"outputs": [dict(tokens=list(o.token_ids),
-                        logprobs=[float(o.logprobs[i][t].logprob) for i, t in enumerate(o.token_ids)])
-                        for o in result.outputs], "version": lora.lora_int_id})
+                elif operation in {"generate", "generate_batch"}:
+                    requests = command["requests"] if operation == "generate_batch" else [command]
+                    params = [SamplingParams(n=r["count"], max_tokens=cfg["new_tokens"],
+                        temperature=1.0, top_p=1.0, top_k=-1, logprobs=0, seed=r["seed"],
+                        stop_token_ids=r["stop_ids"]) for r in requests]
+                    results = engine.generate([{"prompt_token_ids": r["ids"]} for r in requests], params,
+                                              lora_request=lora, use_tqdm=False)
+                    responses = []
+                    for request, result in zip(requests, results, strict=True):
+                        if list(result.prompt_token_ids) != request["ids"]:
+                            raise ValueError("inference changed tokenized prompt")
+                        responses.append({"outputs": [dict(tokens=list(o.token_ids),
+                            logprobs=[float(o.logprobs[i][t].logprob) for i, t in enumerate(o.token_ids)],
+                            finish_reason=o.finish_reason, stop_reason=o.stop_reason)
+                            for o in result.outputs], "version": lora.lora_int_id})
+                    connection.send({"responses": responses} if operation == "generate_batch" else responses[0])
                 else:
                     raise ValueError(f"unknown rollout operation: {operation}")
         except EOFError:
@@ -152,6 +157,7 @@ class SubprocessVllmPolicy:
         path = self.directory / f"adapter_{self.version % 2}"
         model.save_pretrained(path, safe_serialization=True, save_embedding_layers=False)
         self.adapter_sha256 = file_digest(path / "adapter_model.safetensors")
+        self.export_path = path
         return path
 
     def begin_rollout(self, model):
@@ -166,17 +172,55 @@ class SubprocessVllmPolicy:
             raise ValueError("inference acknowledged the wrong policy version")
         self.awake = True
         self.stats = dict(raw_actions=0, generated_tokens=0, legal_actions=0, add_actions=0,
-                          legal_add=0, remove_actions=0, stop_actions=0, generation_seconds=0.0)
+                          legal_add=0, remove_actions=0, stop_actions=0, plus_actions=0,
+                          minus_actions=0, generation_seconds=0.0)
         self.checks = []
 
     def propose(self, env, count, seed):
         if not self.awake:
             raise RuntimeError("rollout requested before weight synchronization")
+        trace = getattr(self, "trace", None)
         ids = prompt_ids(self.tokenizer, env, self.cfg["context"], self.cfg["new_tokens"],
-                         self.cfg.get("candidate_limit", 64))
+                         self.cfg.get("candidate_limit", 64), trace=trace)
         tick = time.monotonic()
         response = self.rpc("generate", ids=list(ids), count=count, seed=seed, stop_ids=self.stop_ids)
         self.stats["generation_seconds"] += time.monotonic()-tick
+        if response["version"] != self.version:
+            raise ValueError("stale inference policy version")
+        if trace is not None:
+            trace("generation", seed=seed, count=count, prompt_ids=ids,
+                  prompt_text=self.tokenizer.decode(ids, skip_special_tokens=False),
+                  response=response, response_texts=[self.tokenizer.decode(o["tokens"], skip_special_tokens=False)
+                                                    for o in response["outputs"]],
+                  stop_ids=self.stop_ids, version=self.version, adapter_sha256=self.adapter_sha256,
+                  sampling=dict(temperature=1.0, top_p=1.0, top_k=-1, max_tokens=self.cfg["new_tokens"]),
+                  generation_seconds=time.monotonic()-tick)
+        return self._decode_response(env, ids, response)
+
+    def propose_batch(self, envs, seeds):
+        """One sampled action per independent trajectory, with true behavior logprobs."""
+        if not self.awake:
+            raise RuntimeError("rollout requested before weight synchronization")
+        if len(envs) != len(seeds):
+            raise ValueError("one sampling seed is required per environment")
+        trace = getattr(self, "trace", None)
+        ids = [prompt_ids(self.tokenizer, env, self.cfg["context"], self.cfg["new_tokens"],
+                          self.cfg.get("candidate_limit", 64), trace=trace) for env in envs]
+        tick = time.monotonic()
+        response = self.rpc("generate_batch", requests=[dict(ids=list(tokens), count=1, seed=seed,
+                            stop_ids=self.stop_ids) for tokens, seed in zip(ids, seeds, strict=True)])
+        self.stats["generation_seconds"] += time.monotonic()-tick
+        if trace is not None:
+            for index, (tokens, seed, value) in enumerate(zip(ids, seeds, response["responses"], strict=True)):
+                trace("generation", batch_index=index, seed=seed, count=1, prompt_ids=tokens,
+                      prompt_text=self.tokenizer.decode(tokens, skip_special_tokens=False), response=value,
+                      response_texts=[self.tokenizer.decode(o["tokens"], skip_special_tokens=False) for o in value["outputs"]],
+                      stop_ids=self.stop_ids, version=self.version, adapter_sha256=self.adapter_sha256,
+                      sampling=dict(temperature=1.0, top_p=1.0, top_k=-1, max_tokens=self.cfg["new_tokens"]))
+        return [self._decode_response(env, tokens, value)[0]
+                for env, tokens, value in zip(envs, ids, response["responses"], strict=True)]
+
+    def _decode_response(self, env, ids, response):
         if response["version"] != self.version:
             raise ValueError("stale inference policy version")
         proposals, legal_cache = [], {}
@@ -198,6 +242,8 @@ class SubprocessVllmPolicy:
             self.stats["legal_add"] += int(kind == "ADD" and legal)
             self.stats["remove_actions"] += int(kind == "REMOVE")
             self.stats["stop_actions"] += int(kind == "STOP")
+            self.stats["plus_actions"] += int(kind == "PLUS")
+            self.stats["minus_actions"] += int(kind == "MINUS")
             # Check typical behavior: the longest malformed outputs are off-distribution
             # tails whose HF/vLLM numeric differences say nothing about weight sync.
             if proposal.token_ids and legal:

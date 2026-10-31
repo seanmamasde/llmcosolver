@@ -1,6 +1,7 @@
 """Bounded-disk distributed online RL using the generic search and loss contracts."""
 
 import gc
+from collections import Counter
 import hashlib
 import importlib
 import json
@@ -20,6 +21,7 @@ from .backends import stop_ids
 from .learning import LossConfig
 from .models import load_lora
 from .rollout_process import SubprocessVllmPolicy, file_digest
+from .search import SEARCH_SEMANTICS
 from .search_probes import bind_probe_state, digest, evaluate_fixed_probes, probe_due
 from .supervised_sft import atomic_json, encode_row, evaluate
 from .training import TrainConfig, Trainer
@@ -152,8 +154,37 @@ def checkpoint(trainer, tokenizer, out, rank):
 def trace_summary(result):
     policy = [n for n in result.nodes if n.proposal and n.proposal.origin == "policy"]
     return dict(summary=result.summary(), nodes=result.trace(),
-                policy_nodes=len(policy), invalid_policy_nodes=sum(n.invalid for n in policy),
-                nonzero_advantages=sum(abs(n.advantage) > 1e-8 for n in policy))
+                 policy_nodes=len(policy), invalid_policy_nodes=sum(n.invalid for n in policy),
+                 unknown_policy_nodes=sum(not n.advantage_ready for n in policy),
+                 matched_policy_nodes=sum(n.advantage_ready for n in policy),
+                 comparison_calls=dict(Counter(n.comparison_calls for n in policy if n.advantage_ready)),
+                  nonzero_advantages=sum(abs(n.advantage) > 1e-8 for n in policy))
+
+
+def archive_search(result, directory, round, root):
+    """Persist a verified improved witness and its replayable path, outside PPO."""
+    if result.summary()["best_objective"] <= root["initial_size"]:
+        return
+    path = []
+    node = result.best
+    while node.parent is not None:
+        path.append(dict(action=node.proposal.text, origin=node.proposal.origin,
+                         remaining=node.parent.env.state.remaining))
+        node = node.parent
+    path.reverse()
+    replay = result.root.env.clone()
+    for move in path:
+        if replay.state.remaining != move["remaining"]:
+            raise ValueError("archived path budget differs")
+        if replay.step(replay.parse_action(move["action"]))[-1]["invalid_action"]:
+            raise ValueError("archived path failed exact replay")
+    if replay.best_solution() != result.solution:
+        raise ValueError("archived path does not reach the reported witness")
+    key = digest([root, result.solution])
+    destination = Path(directory) / f"{key}.json"
+    if not destination.exists():
+        atomic_json(destination, dict(round=round, root=root, root_observation=result.root.env.messages(),
+            path=path, on_policy=False, identity="exact_presentation", **result.summary()))
 
 
 def restore_training(trainer, identity, cfg):
@@ -166,11 +197,12 @@ def restore_training(trainer, identity, cfg):
         path = Path(cfg["resume"])
         if cfg.get("resume_sha256") and file_digest(path) != cfg["resume_sha256"]:
             raise ValueError("resume source checkpoint checksum differs")
-    trainer.load(path)
+    trainer.load(path, migrate_search_from=cfg.get("migrate_search_from"))
     if trainer.data_state != identity:
         raise ValueError("RL resume data/model/behavior contract differs")
     return dict(source=str(path.resolve()), sha256=file_digest(path), round=trainer.round,
-                adam_steps=sorted({int(s["step"]) for s in trainer.optimizer.state.values()}))
+                adam_steps=sorted({int(s["step"]) for s in trainer.optimizer.state.values()}),
+                search_semantics=SEARCH_SEMANTICS, search_migrations=trainer.search_migrations)
 
 
 def train(cfg):
@@ -226,8 +258,9 @@ def train(cfg):
     try:
         if rank == 0:
             import wandb
+            continuing = bool(cfg.get("resume") or (out / "latest.pt").exists())
             logger = wandb.init(project=cfg["wandb_project"], entity=cfg["wandb_entity"], name=cfg["run_name"],
-                id=cfg["wandb_id"], resume="allow", mode="online", dir=str(out), config=cfg)
+                id=cfg["wandb_id"], resume="must" if continuing else "allow", mode="online", dir=str(out), config=cfg)
             if logger.offline:
                 raise RuntimeError("online W&B tracking is required")
             logger.define_metric("rl/round")
@@ -238,7 +271,22 @@ def train(cfg):
                     logger.define_metric(prefix+"/policy_completed_round")
                     logger.define_metric(prefix+"/*", step_metric=prefix+"/policy_completed_round", step_sync=False)
             atomic_json(out / "wandb_run.json", dict(id=logger.id, url=logger.url))
+            logger.config.update({"current_allocation": {key: cfg[key] for key in
+                                   ("out", "nodes", "gpus_per_node", "deadline", "shutdown_margin")}},
+                                  allow_val_change=True)
+            logger.config.update({"search_semantics": SEARCH_SEMANTICS}, allow_val_change=True)
             logger.log({"status/staging": 1})
+            if cfg.get("baseline"):
+                baseline = json.loads(Path(cfg["baseline"]).read_text())
+                if baseline["search"] != cfg["search"]:
+                    raise ValueError("baseline search budget differs from training probes")
+                logger.config.update({"baseline_sha256": file_digest(cfg["baseline"]),
+                                      "baseline_per_root_seconds": baseline.get("per_root_seconds"),
+                                      "baseline_search_semantics": baseline.get("search_semantics", "turn_focus_final_credit_v1"),
+                                      "baseline_same_search_semantics": baseline.get("search_semantics") == SEARCH_SEMANTICS},
+                                     allow_val_change=True)
+                if not logger.resumed:
+                    logger.log({"rl/round": 0, **baseline["metrics"]})
             print("WANDB_RUN", logger.url, flush=True)
         phase("stage_sft_base")
         if local == 0:
@@ -278,6 +326,10 @@ def train(cfg):
         probe_manifest = None
         if probe_options:
             probe_manifest = curriculum.fixed_probes(probe_options)
+            if cfg.get("baseline") and rank == 0:
+                expected = {c["id"] for c in probe_manifest["cases"]}
+                if {r["id"] for r in baseline["results"]} != expected:
+                    raise ValueError("baseline roots/seeds differ from fixed probes")
             probe_manifest["rollout"] = {key: identity[key] for key in
                 ("context", "new_tokens", "candidate_limit", "stop_ids", "sampling")}
             if len(set(gather(digest(probe_manifest)))) != 1:
@@ -291,6 +343,7 @@ def train(cfg):
                 atomic_json(out / "resume.json", {**resumed, "loaded_at": time.time(), "world_size": world,
                             "reference_id": trainer.reference_id})
             atomic_json(out / "effective_config.json", {**cfg, "identity": identity,
+                        "search_semantics": SEARCH_SEMANTICS, "search_migrations": trainer.search_migrations,
                         "evaluation_state": trainer.evaluation_state,
                         "stage_manifest": staged, "trainable_parameters": sum(p.numel() for p in params),
                         "retention": "latest.pt + previous.pt; one adapter; two trace slots/rank; bounded logs"})
@@ -331,28 +384,47 @@ def train(cfg):
             envs, expert_rows, roots = curriculum.sample(cfg["seed"]+step*100003+rank*997)
             experts = [encode_row(tokenizer, row, cfg["context"], cfg["new_tokens"]) for row in expert_rows]
             traces = []
+            def retain(value):
+                index = len(traces)
+                traces.append(trace_summary(value))
+                if cfg.get("archive_solutions"):
+                    archive_search(value, out / "witnesses" / f"rank{rank}", step, roots[index])
             phase("rollout_and_update", round=step, roots=roots)
             deadline = min(time.time()+cfg["round_seconds"], cfg["deadline"]-cfg["shutdown_margin"])
-            result = trainer.step(envs, experts=experts, deadline=deadline,
-                                  on_result=lambda value: traces.append(trace_summary(value)))
-            if [u["optimizer_steps"] for u in result["updates"]] != [1, 1, 1]:
-                raise RuntimeError("expected two real policy updates and one expert update")
-            if any(u["policy_tokens"] <= 0 for u in result["updates"][:2]) or result["updates"][2]["policy_tokens"]:
+            result = trainer.step(envs, experts=experts, deadline=deadline, on_result=retain)
+            if result["updates"][2]["optimizer_steps"] != 1:
+                raise RuntimeError("expected a real expert update")
+            if any(u["policy_tokens"] <= 0 for u in result["updates"][:2]) and not trainer.config.informative_only:
                 raise RuntimeError("policy and expert token provenance contract failed")
+            if result["updates"][2]["policy_tokens"]:
+                raise RuntimeError("expert tokens entered PPO")
             summaries = gather(dict(rank=rank, roots=roots, samples=result["samples"], rollout=policy.stats,
+                                    credit_evidence={key: sum(t[key] for t in traces) for key in
+                                                     ("unknown_policy_nodes", "matched_policy_nodes")},
                                     adapter_sha256=policy.adapter_sha256,
                                     search=result["search"], seconds=time.monotonic()-tick))
             if len({v["adapter_sha256"] for v in summaries}) != 1:
                 raise RuntimeError("ranks rolled out different adapter weights")
             atomic_json(out / "traces" / f"rank{rank}_slot{step % cfg['trace_slots']}.json",
-                        dict(round=step, roots=roots, searches=traces, rollout=policy.stats))
+                         dict(round=step, roots=roots, searches=traces, rollout=policy.stats))
             metrics = {f"update{i}/{k}": value for i, update in enumerate(result["updates"])
                        for k, value in update.items()}
-            for key in ("raw_actions", "generated_tokens", "legal_actions", "add_actions", "legal_add", "remove_actions", "stop_actions"):
+            for key in ("raw_actions", "generated_tokens", "legal_actions", "add_actions", "legal_add", "remove_actions", "stop_actions", "plus_actions", "minus_actions"):
                 metrics[f"rollout/{key}"] = sum(v["rollout"][key] for v in summaries)
             metrics.update({f"samples/{key}": sum(v["samples"][key] for v in summaries)
-                            for key in ("policy_examples", "nonzero_advantages", "synthetic_examples")})
+                        for key in ("policy_examples", "nonzero_advantages", "synthetic_examples")})
+            metrics.update({f"samples/{key}": sum(v["credit_evidence"][key] for v in summaries)
+                            for key in ("unknown_policy_nodes", "matched_policy_nodes")})
             gains = [r["best_objective"]-r["initial_objective"] for v in summaries for r in v["search"]]
+            pairs = [(root, result) for worker in summaries
+                     for root, result in zip(worker["roots"], worker["search"], strict=True)]
+            for mode in sorted({root["root_mode"] for root, _ in pairs}):
+                selected = [(root, result) for root, result in pairs if root["root_mode"] == mode]
+                metrics[f"roots/{mode}_count"] = len(selected)
+                metrics[f"roots/{mode}_mean_gain"] = sum(r["best_objective"]-root["initial_size"] for root, r in selected)/len(selected)
+                metrics[f"roots/{mode}_target_reached"] = sum(r["best_objective"] >= root["source_size"] for root, r in selected)/len(selected)
+            metrics["search/complete_fraction"] = sum(r["stop_reason"] != "walltime_budget" for _, r in pairs)/len(pairs)
+            metrics["search/source_ratio_mean"] = sum(r["best_objective"]/root["source_size"] for root, r in pairs)/len(pairs)
             metrics.update({"train/round_seconds": max(v["seconds"] for v in summaries), "train/lr": cfg["lr"],
                 "search/mean_gain": sum(gains)/len(gains), "search/improved_roots": sum(g > 0 for g in gains),
                 "search/roots": len(gains), "rollout/legal_action_fraction": metrics["rollout/legal_actions"]/max(1, metrics["rollout/raw_actions"]),

@@ -199,3 +199,89 @@ def test_behavior_logprob_mismatch_is_rejected_before_update(tmp_path):
     with pytest.raises(ValueError, match="logprob mismatch"):
         policy.end_rollout()
     assert not policy.awake and policy.stats["logprob_mean_abs_error"] == pytest.approx(2)
+
+
+def test_improved_search_archive_keeps_replayable_off_policy_path(tmp_path):
+    from extremal import make_env
+    from llmcosolver import RandomPolicy, SearchConfig, search
+    from llmcosolver.online_rl import archive_search
+
+    env = make_env(n=5, horizon=8)
+    env.reset()
+    result = search(env, RandomPolicy(), SearchConfig(horizon=8, expansions=10))
+    archive_search(result, tmp_path, 1, {"initial_size": 0})
+    files = list(tmp_path.glob("*.json"))
+    assert len(files) == 1
+    row = json.loads(files[0].read_text())
+    assert row["on_policy"] is False and row["path"]
+    for move in row["path"]:
+        assert env.state.remaining == move["remaining"]
+        assert not env.step(env.parse_action(move["action"]))[-1]["invalid_action"]
+    assert env.best_solution() == row["solution"]
+    archive_search(result, tmp_path, 2, {"initial_size": 0})
+    assert len(list(tmp_path.glob("*.json"))) == 1
+
+
+def test_subprocess_trace_keeps_exact_prompt_and_untrimmed_response():
+    from extremal import make_env
+    from llmcosolver.search_trace import SearchTrace
+
+    class Tokenizer:
+        def apply_chat_template(self, messages, **kwargs):
+            self.messages = messages
+            return [11, 12]
+
+        def decode(self, tokens, skip_special_tokens):
+            if skip_special_tokens:
+                return '{"action":"ADD","id":0}'
+            return str(list(tokens))
+
+    policy = SubprocessVllmPolicy.__new__(SubprocessVllmPolicy)
+    policy.awake, policy.version, policy.adapter_sha256 = True, 4, "fixture"
+    policy.cfg = dict(context=16, new_tokens=4)
+    policy.tokenizer, policy.stop_ids, policy.checks = Tokenizer(), [99], []
+    policy.trace = SearchTrace()
+    policy.stats = dict.fromkeys(("generation_seconds", "raw_actions", "generated_tokens", "legal_actions",
+                                 "add_actions", "legal_add", "remove_actions", "stop_actions", "plus_actions", "minus_actions"), 0)
+    response = {"version": 4, "outputs": [dict(tokens=[13, 99], logprobs=[-.4, -.2], finish_reason="stop", stop_reason=99)]}
+    policy.rpc = lambda *args, **kwargs: response
+    env = make_env(n=5, horizon=8)
+    env.reset()
+    proposal = policy.propose(env, 1, 7)[0]
+    prompt = next(e for e in policy.trace.events if e["event"] == "prompt")
+    generation = next(e for e in policy.trace.events if e["event"] == "generation")
+    assert prompt["messages"] == policy.tokenizer.messages
+    assert prompt["prompt_ids"] == [11, 12] and generation["response"] == response
+    assert proposal.token_ids == (13,) and proposal.old_logprobs == (-.4,)
+    assert generation["response"]["outputs"][0]["tokens"] == [13, 99]
+
+
+def test_batch_policy_preserves_per_request_seeds_and_behavior_tokens():
+    from extremal import make_env
+    from llmcosolver.search_trace import SearchTrace
+
+    policy = SubprocessVllmPolicy.__new__(SubprocessVllmPolicy)
+    policy.awake, policy.version, policy.adapter_sha256 = True, 7, "fixture"
+    policy.trace = SearchTrace()
+    policy.cfg = dict(context=16,new_tokens=4)
+    policy.stop_ids,policy.checks = [99],[]
+    policy.tokenizer = SimpleNamespace(apply_chat_template=lambda *a,**k:[1,2],
+                                      decode=lambda *a,**k:'{"action":"ADD","id":0}')
+    policy.stats = dict.fromkeys(("generation_seconds","raw_actions","generated_tokens","legal_actions",
+        "add_actions","legal_add","remove_actions","stop_actions","plus_actions","minus_actions"),0)
+    requests=[]
+    def rpc(op, **kwargs):
+        assert op=="generate_batch"
+        requests.extend(kwargs["requests"])
+        return {"responses":[{"version":7,"outputs":[{"tokens":[13,99],"logprobs":[-.4,-.2]}]}
+                             for _ in kwargs["requests"]]}
+    policy.rpc=rpc
+    env=make_env(n=5,horizon=8);env.reset()
+    actual=policy.propose_batch([env,env],[17,19])
+    assert [r["seed"] for r in requests]==[17,19]
+    assert all(p.token_ids==(13,) and p.old_logprobs==(-.4,) for p in actual)
+    assert policy.stats["raw_actions"]==2 and policy.stats["generated_tokens"]==4
+    generations=[e for e in policy.trace.events if e['event']=='generation']
+    assert [e['seed'] for e in generations]==[17,19]
+    assert all(e['response']['outputs'][0]['tokens']==[13,99] for e in generations)
+    assert all(e['response']['outputs'][0]['logprobs']==[-.4,-.2] for e in generations)

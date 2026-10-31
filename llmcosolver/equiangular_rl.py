@@ -17,9 +17,11 @@ def fixed_probe_manifest(rows_by_split, cfg, options, data_identity, train_geome
     """Freeze exact roots from the existing full-witness geometry partitions."""
     from .search_probes import digest
 
-    allowed = {"interval", "time_fraction", "max_seconds", "seed", "roots_per_split", "min_root_points", "save_slots"}
+    allowed = {"interval", "time_fraction", "max_seconds", "seed", "roots_per_split", "min_root_points", "save_slots", "repeats", "per_root_seconds", "retain_traces"}
     if set(options)-allowed or set(options["roots_per_split"])-{"train", "validation", "ood"}:
         raise ValueError("unknown fixed-probe configuration")
+    if type(options.get("retain_traces", False)) is not bool:
+        raise ValueError("retain_traces must be a boolean")
     if ("interval" in options) == ("time_fraction" in options):
         raise ValueError("choose exactly one of a probe interval or a wall-time fraction")
     if ("interval" in options and (type(options["interval"]) is not int or options["interval"] < 1)
@@ -30,12 +32,20 @@ def fixed_probe_manifest(rows_by_split, cfg, options, data_identity, train_geome
         raise ValueError("at least one probe result slot is required")
     if type(options.get("min_root_points", 1)) is not int or options.get("min_root_points", 1) < 0:
         raise ValueError("minimum probe root size must be nonnegative")
+    if options.get("per_root_seconds") is not None and (
+            not math.isfinite(options["per_root_seconds"]) or options["per_root_seconds"] <= 0):
+        raise ValueError("positive per-root probe deadline required")
     seed = options["seed"]
 
     def normalized(row):
-        return dict(parameters=row["parameters"], solution=row["solution"],
-                    horizon=cfg["search"]["horizon"], remaining=cfg["search"]["horizon"],
-                    max_points=row["max_points"])
+        value = dict(parameters=row["parameters"], solution=row["solution"],
+                     horizon=cfg["search"]["horizon"], remaining=cfg["search"]["horizon"],
+                     max_points=row["max_points"])
+        if "pending" in row:
+            value["pending"] = row["pending"]
+        if "best_solution" in row:
+            value.update(best_solution=row["best_solution"], initial_size=row["initial_size"])
+        return value
 
     train_states = {digest(normalized(row)) for row in rows_by_split["train"]}
     train_geometries = set(train_geometry_ids) if train_geometry_ids is not None else {
@@ -49,7 +59,7 @@ def fixed_probe_manifest(rows_by_split, cfg, options, data_identity, train_geome
             continue
         candidates = {}
         for row in rows_by_split[split]:
-            initial, target = len(row["solution"]["seidel"]), row["source_size"]
+            initial, target = len(row.get("best_solution", row["solution"])["seidel"]), row["source_size"]
             if not options.get("min_root_points", 1) <= initial < target <= row["max_points"]:
                 continue
             root = normalized(row)
@@ -92,19 +102,28 @@ def fixed_probe_manifest(rows_by_split, cfg, options, data_identity, train_geome
                     break
         for item in selected:
             row = item["row"]
-            upper = get_problem("equiangular_lines", **row["parameters"]).reference.upper
+            problem = get_problem("equiangular_lines", **row["parameters"])
+            upper = problem.reference.upper
+            global_ref = problem.global_reference
             case_id = digest([split, item["root_id"]])
             case_seed = int(digest([seed, case_id])[:8], 16) % (2**31-1)
             cases.append(dict(id=case_id, cohort=split, root={**item["root"], "seed": case_seed},
                 dimension=row["parameters"]["dimension"], angle=row["parameters"]["alpha"],
                 root_bucket=item["bucket"], initial_size=item["initial"], target_size=item["target"],
                 target_kind="proven_fixed_angle_optimum" if upper == item["target"] else "verified_witness_size",
-                fixed_angle_upper=upper, source_geometry=row["source_geometry"], source_example=row["example_id"],
+                fixed_angle_upper=upper, global_lower=global_ref.lower, global_upper=global_ref.upper,
+                global_optimum=global_ref.optimal, source_geometry=row["source_geometry"], source_example=row["example_id"],
                 seed=case_seed))
         split_details[split] = dict(selected=count, eligible_unique_states=len(candidates),
                                    dimensions=sorted({item["row"]["parameters"]["dimension"] for item in selected}))
     if not cases:
         raise ValueError("at least one fixed probe root is required")
+    repeats = options.get("repeats", 1)
+    if type(repeats) is not int or repeats < 1:
+        raise ValueError("positive probe repeats required")
+    if repeats > 1:
+        cases = [dict(c, id=digest([c["id"], repeat]), root_id=c["id"], repeat=repeat,
+                      seed=(c["seed"]+repeat*100003) % (2**31-1)) for c in cases for repeat in range(repeats)]
     return dict(format="fixed-search-probes.v1", seed=seed, search=cfg["search"],
                 data_identity=data_identity, cohorts=split_details, cases=cases,
                 selection="dimension round-robin, then angle/prefix bucket; stable hash within buckets",

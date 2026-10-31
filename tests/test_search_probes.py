@@ -106,6 +106,18 @@ def test_witness_target_is_not_mislabelled_as_an_optimum():
     assert case["target_kind"] == "verified_witness_size"
 
 
+def test_probe_preserves_repair_incumbent_and_repeats_seeds():
+    rows, cfg, options = fixtures()
+    current = row(3, 1, 4)
+    current.update(best_solution=row(3, 2, 4)["solution"], initial_size=2, pending=[])
+    rows["train"] = [current]
+    manifest = fixed_probe_manifest(rows, cfg, {**options, "roots_per_split": {"train": 1}, "repeats": 2}, {})
+    assert len(manifest["cases"]) == 2
+    a, b = manifest["cases"]
+    assert a["root"] == b["root"] and a["seed"] != b["seed"]
+    assert a["initial_size"] == 2 and a["root"]["best_solution"] == current["best_solution"]
+
+
 def test_evaluation_preserves_training_state_rngs_and_partitions_ragged_roots():
     from test_learning import TinyLM
 
@@ -163,6 +175,36 @@ def test_deadline_and_context_limits_are_reported_without_false_complete_scores(
     assert all(not r["complete"] and r["stop_reason"] == "context_budget" for r in records)
 
 
+def test_anytime_global_scores_include_partial_searches_without_calling_them_complete():
+    manifest = {"cases": [{"id": "complete"}, {"id": "partial"}]}
+    records = [dict(id=name, cohort="ood", dimension=3, target_size=4, initial_size=2,
+                    global_lower=6, global_optimum=6, best_size=best, complete=complete,
+                    stop_reason="expansion_budget" if complete else "walltime_budget",
+                    calls=3, best_path_synthetic_edges=0, target_kind="verified_witness_size")
+               for name, best, complete in (("complete", 4, True), ("partial", 3, False))]
+    metrics = aggregate_probes(manifest, records, 2)
+    assert metrics["probe_ood_fixed/complete_fraction"] == .5
+    assert metrics["probe_ood_fixed/best_seen_ratio_mean"] == 1
+    assert metrics["probe_ood_fixed/anytime_best_seen_ratio_mean"] == .875
+    assert metrics["probe_ood_fixed/global_lower_ratio_mean"] == pytest.approx(7/12)
+    assert metrics["probe_ood_fixed/global_optimum_reached_fraction"] == 0
+
+
+def test_probe_reports_unreachable_global_targets_without_hiding_them():
+    manifest = {"cases": [{"id": "possible"}, {"id": "impossible"}]}
+    rows = [dict(id=name, cohort="validation", dimension=4, target_size=target,
+                 initial_size=1, best_size=best, complete=False, stop_reason="walltime_budget",
+                 global_optimum=6, global_lower=6, fixed_angle_upper=upper)
+            for name,target,best,upper in (("possible",6,6,6),("impossible",4,4,4))]
+    metrics = aggregate_probes(manifest, rows, 1)
+    prefix = "probe_validation_fixed/"
+    assert metrics[prefix+"global_optimum_reached_fraction"] == .5
+    assert metrics[prefix+"anytime_target_reached_fraction"] == 1
+    assert metrics[prefix+"global_target_impossible_at_fixed_angle"] == 1
+    assert metrics[prefix+"global_target_not_ruled_out_cases"] == 1
+    assert metrics[prefix+"global_hits_on_not_ruled_out_fraction"] == 1
+
+
 def test_probe_identity_can_be_added_to_legacy_resume_without_changing_training(tmp_path):
     from test_learning import TinyLM
 
@@ -216,3 +258,30 @@ def test_real_two_rank_probe_reduction_and_bounded_result_export(tmp_path):
     result = json.loads((tmp_path / "probes/slot0.json").read_text())
     assert result["policy_completed_round"] == 20 and len(result["results"]) == 9
     assert all(r["complete"] for r in result["results"])
+
+
+def test_full_probe_traces_keep_all_cases_and_repeated_round_attempts(tmp_path):
+    import gzip
+    from test_learning import TinyLM
+    from llmcosolver.inspect_search_trace import inspect
+
+    rows, cfg, options = fixtures()
+    manifest = fixed_probe_manifest(rows, cfg, options, {})
+    options["retain_traces"] = True
+    assert fixed_probe_manifest(rows, cfg, options, {}) == manifest
+    for _ in range(2):
+        evaluate_fixed_probes(TinyLM(), BaselineProbePolicy(), manifest, environment,
+                              options, tmp_path, 20, 0, 1, time.time()+120)
+    attempts = list((tmp_path / "probes/traces/round_000020").iterdir())
+    assert len(attempts) == 2
+    for attempt in attempts:
+        result = json.loads((attempt / "results.json").read_text())
+        assert len(list(attempt.glob("*.jsonl.gz"))) == len(manifest["cases"])
+        for row in result["results"]:
+            with gzip.open(row["trace"]["path"], "rt") as handle:
+                events = [json.loads(line) for line in handle]
+            assert events[0]["case"]["id"] == row["id"]
+            assert events[-1]["summary"]["best_objective"] == row["best_size"]
+            assert events[-1]["summary"]["nodes"] == row["nodes"]
+            verified = inspect(row["trace"]["path"], environment)
+            assert verified["replayed_nodes"] == row["nodes"] and verified["complete_trace"]

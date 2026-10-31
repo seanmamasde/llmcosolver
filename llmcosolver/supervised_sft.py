@@ -67,6 +67,7 @@ def evaluate(model, tokenizer, splits, make_env, cfg, step, out, rank, world):
     eos = sorted(stop_ids(model, tokenizer) | {int(tokenizer.eos_token_id)})
     metrics = {}
     records = []
+    retained = [] if cfg.get("probe", {}).get("retain_traces") else None
     for split, rows in splits.items():
         selected = rows[:cfg.get("eval_loss_samples", 64)]
         total = torch.zeros(3, dtype=torch.float64, device=device)
@@ -75,6 +76,9 @@ def evaluate(model, tokenizer, splits, make_env, cfg, step, out, rank, world):
                 item = encode_row(tokenizer, row, cfg["context"], cfg["new_tokens"])
                 logp = action_logprobs(model, [item], tokenizer.pad_token_id)
                 total += torch.tensor([-float(logp.sum()), len(item.token_ids), 1], dtype=torch.float64, device=device)
+                if retained is not None:
+                    retained.append(dict(event="teacher_likelihood", split=split, row=row,
+                        prompt_ids=item.prompt_ids, target_token_ids=item.token_ids, logprobs=logp.tolist()))
         if dist.is_initialized():
             dist.all_reduce(total)
         metrics[f"{split}/action_eos_ce"] = float(total[0]/total[1].clamp_min(1))
@@ -109,6 +113,10 @@ def evaluate(model, tokenizer, splits, make_env, cfg, step, out, rank, world):
             counts[8] += int(kind == row["kind"])
             records.append(dict(split=split, example_id=row["example_id"], parameters=row["parameters"],
                                 demonstrated_kind=row["kind"], output=text, strict_json=strict, legal=legal))
+            if retained is not None:
+                retained.append(dict(event="greedy_generation", row=row,
+                    prompt_ids=item.prompt_ids, response_token_ids=generated[0, ids.shape[1]:].tolist(),
+                    stop_ids=eos, do_sample=False, max_new_tokens=cfg["new_tokens"], **records[-1]))
         if dist.is_initialized():
             dist.all_reduce(counts)
         denominator = max(1, int(counts[0]))
@@ -120,6 +128,9 @@ def evaluate(model, tokenizer, splits, make_env, cfg, step, out, rank, world):
                         f"{split}/generated_remove": int(counts[6]), f"{split}/generated_stop": int(counts[7]),
                         f"{split}/demonstrated_kind_fraction": float(counts[8]/denominator)})
     atomic_json(out / "validation" / f"step_{step:06d}_rank{rank}.json", records)
+    if retained is not None:
+        atomic_json(out / "validation/history" / f"step_{step:06d}_rank{rank}_{time.time_ns()}.json",
+                    dict(round=step, rank=rank, world_size=world, records=retained, metrics=metrics))
     return metrics
 
 

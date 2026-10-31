@@ -69,6 +69,29 @@ def test_sft_supervises_only_action_plus_one_eos_and_rejects_overflow():
         encode_row(Tokenizer(), row, 10, 8)
 
 
+def test_evaluation_history_keeps_prompts_targets_and_raw_generations(tmp_path):
+    import json
+    torch = pytest.importorskip("torch")
+    from test_learning import TinyLM
+    from llmcosolver.supervised_sft import evaluate
+    from llmcosolver.equiangular_sft import environment
+
+    row = action_row(witness(), "ADD", random.Random(1))
+    class LocalTokenizer(Tokenizer):
+        def decode(self, tokens, **kwargs):
+            return row["messages"][-1]["content"]
+
+    model = TinyLM(vocab=128)
+    model.generate = lambda **kwargs: torch.cat((kwargs["input_ids"], torch.tensor([[7, 1]])), dim=1)
+    cfg = dict(context=10000, new_tokens=256, probe={"retain_traces": True})
+    evaluate(model, LocalTokenizer(), {"validation": [row]}, environment, cfg, 3, tmp_path, 0, 1)
+    history = json.loads(next((tmp_path / "validation/history").glob("*.json")).read_text())
+    likelihood, generation = history["records"]
+    assert likelihood["row"] == row
+    assert len(likelihood["target_token_ids"]) == len(likelihood["logprobs"])
+    assert generation["response_token_ids"] == [7, 1] and generation["row"] == row
+
+
 def test_expert_only_train_mode_updates_without_ppo_and_remains_fp32():
     torch = pytest.importorskip("torch")
     from llmcosolver.learning import LossConfig, update, Example
