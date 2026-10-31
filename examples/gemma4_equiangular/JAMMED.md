@@ -53,3 +53,12 @@ and data live in separate worktrees/output directories; the prior run is
 stopped cooperatively only after data and tests pass. Its datasets/checkpoints
 remain intact. `run_jammed.py` owns the existing allocation, preserves the
 deadline and refuses overlapping owners.
+
+Validated preparation contains3855 strict-jammed training roots (2646 at d17),
+429 validation roots covering d14-17, and six OOD source geometries at d18-20.
+Every root was independently checked and all teacher paths replayed. A second
+full switching-class audit found zero root-geometry overlap between training
+and validation/OOD, beyond the source-witness split checks. The full remote
+test suite passed229 tests with one existing skip. Twelve high-dimensional
+REMOVE neighborhoods also matched the independent legacy extension engine's
+complete candidate sets exactly. Runtime result files remain outside Git.
