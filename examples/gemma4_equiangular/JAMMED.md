@@ -71,3 +71,20 @@ imitation tokens and no policy tokens. Adam advanced to450 and all410 adapter
 tensors changed, remaining finite FP32. The initial OOD probe made no
 lower-bound improvement in its12 attempts across six source geometries;
 this is a baseline, not a claim of improved generalization.
+
+For a user-requested fresh SFT/RL restart, `jammed_pipeline.py --root <run>`
+owns the same allocation and runs the existing supervised trainer first.
+The SFT loader checks separate action hashes, and `evaluation_splits` can be
+`["validation"]` because open-dimensional OOD roots have no teacher labels.
+Only a completed SFT checkpoint and saved adapter can initialize the next
+stage. The adapter checksum is pinned, merged into a new frozen reference,
+and fresh RL adapter/Adam state starts at round0. Recovery within either stage
+loads only that stage's own checkpoint. Earlier continuation runs stay intact.
+
+`health_jammed.py --root <run> --wait --loop` performs one inspection each hour
+through the allocation deadline. It records stage progress, GPU and allocation
+status, disk reserve, failures, finite metrics and strict-jammed teacher/PPO
+contracts. A filesystem-event waiter can deliver each saved report for agent
+review. `STOP_MONITOR` cancels monitoring; stage stop markers remain separate.
+Fresh-pipeline, action-hash and hourly-health regressions passed in the full
+233-test CPU suite (one existing skip).
