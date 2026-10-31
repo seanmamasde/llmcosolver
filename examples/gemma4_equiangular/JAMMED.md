@@ -62,3 +62,12 @@ and validation/OOD, beyond the source-witness split checks. The full remote
 test suite passed229 tests with one existing skip. Twelve high-dimensional
 REMOVE neighborhoods also matched the independent legacy extension engine's
 complete candidate sets exactly. Runtime result files remain outside Git.
+
+The deployed continuation preserved its parent round155/Adam447 state bitwise
+through the initial probe. The first new round used16 strict-jammed roots:
+ten improved and six failed groups supplied106 same-root teacher actions.
+Two PPO updates used12914 policy tokens each; the separate CE update used734
+imitation tokens and no policy tokens. Adam advanced to450 and all410 adapter
+tensors changed, remaining finite FP32. The initial OOD probe made no
+lower-bound improvement in its12 attempts across six source geometries;
+this is a baseline, not a claim of improved generalization.
