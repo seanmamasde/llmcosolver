@@ -87,6 +87,8 @@ class Curriculum:
         self.by_id = {}
         geometries = {}
         for split, values in self.trajectories.items():
+            if len({v["id"] for v in values}) != len(values):
+                raise ValueError("duplicate jammed root IDs")
             geometries[split] = {v["source_geometry"] for v in values}
             for value in values:
                 row=value["root"]
@@ -98,6 +100,9 @@ class Curriculum:
                 if split == "train":
                     self.groups[value["root"]["parameters"]["dimension"]][value["source_geometry"]].append(value)
                     self.by_id[value["id"]] = value
+        exact_roots = {s: {digest(v["root"]) for v in ts} for s,ts in self.trajectories.items()}
+        if exact_roots["train"] & (exact_roots["validation"] | exact_roots["ood"]):
+            raise ValueError("held-out exact root appears in training")
         if geometries["train"] & (geometries["validation"] | geometries["ood"]):
             raise ValueError("held-out geometry appears in training")
         self.identity = {"dataset_manifest_sha256": hashlib.sha256((directory / "manifest.json").read_bytes()).hexdigest(),

@@ -96,6 +96,17 @@ def main():
                               "source_geometry":record["geometry_class"],"actions":[],"removals":None,
                               "source_provenance":record.get("source_provenance",{})})
     if {t["root"]["parameters"]["dimension"] for t in values["ood"]}!={18,19,20}:raise ValueError("missing open dimensions")
+    duplicates = {}
+    for split, ts in values.items():
+        unique = {}
+        for t in ts:
+            previous = unique.get(t["id"])
+            if previous is not None and previous["root"] != t["root"]:
+                raise ValueError("root ID collision")
+            if previous is None or len(t["actions"]) < len(previous["actions"]):
+                unique[t["id"]] = t
+        duplicates[split] = len(ts)-len(unique)
+        values[split] = list(unique.values())
     by_split={s:{t["source_geometry"] for t in ts} for s,ts in values.items()}
     if any(by_split[a]&by_split[b] for a,b in (("train","validation"),("train","ood"),("validation","ood"))):
         raise ValueError("source geometry split overlap")
@@ -103,7 +114,8 @@ def main():
               "prompt_version":"lossless_sign_strings_v1","train_dimensions":[2,17],"validation_dimensions":[14,17],
               "ood_dimensions":[18,19,20],"root_policy":"all exact strict jammed at initial incumbent",
               "teacher_policy":"same-root verified improvement after policy fails","source":str(args.witnesses),
-              "source_sha256":hashlib.sha256(args.witnesses.read_bytes()).hexdigest(),"d17_unavailable":dict(unavailable),"splits":{}}
+              "source_sha256":hashlib.sha256(args.witnesses.read_bytes()).hexdigest(),"d17_unavailable":dict(unavailable),
+              "duplicate_roots_removed":duplicates,"splits":{}}
     for split,ts in values.items():
         path=args.out/f"{split}_trajectories.jsonl.gz"
         with gzip.open(path,"wt") as f:
