@@ -190,6 +190,15 @@ def aggregate_probes(manifest, records, completed_round):
             metrics[prefix+"anytime_target_reached_fraction"] = sum(r["best_size"] >= r["target_size"] for r in attempted)/len(attempted)
             metrics[prefix+"anytime_target_hits"] = sum(r["best_size"] >= r["target_size"] for r in attempted)
             metrics[prefix+"global_lower_ratio_mean"] = sum(r["best_size"]/r["global_lower"] for r in attempted if r.get("global_lower"))/max(1, sum(bool(r.get("global_lower")) for r in attempted))
+            metrics[prefix+"anytime_mean_gain"] = sum(r["best_size"]-r["initial_size"] for r in attempted)/len(attempted)
+            lower_bound_cases = [r for r in attempted if r.get("global_lower")]
+            if lower_bound_cases:
+                metrics[prefix+"published_lower_bound_improvements"] = sum(r["best_size"] > r["global_lower"] for r in lower_bound_cases)
+                metrics[prefix+"published_lower_bound_improvement_fraction"] = sum(r["best_size"] > r["global_lower"] for r in lower_bound_cases)/len(lower_bound_cases)
+            jammed = [r for r in attempted if r.get("root_bucket") == "strict_jammed"]
+            if jammed:
+                metrics[prefix+"jammed_roots_evaluated"] = len(jammed)
+                metrics[prefix+"jammed_improvement_fraction"] = sum(r["best_size"] > r["initial_size"] for r in jammed)/len(jammed)
             exact = [r for r in attempted if r.get("global_optimum")]
             if exact:
                 metrics[prefix+"global_optimum_reached_fraction"] = sum(r["best_size"] >= r["global_optimum"] for r in exact)/len(exact)

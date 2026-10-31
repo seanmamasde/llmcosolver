@@ -18,7 +18,7 @@ from .supervised_sft import rows_for
 from .equiangular_rl import fixed_probe_manifest
 
 
-def trajectory(record, rng, *, repair=True, horizon=192, max_points=64, retained_count=None):
+def trajectory(record, rng, *, repair=True, horizon=192, max_points=64, retained_count=None, env_factory=SignEnv):
     """Retain a witness prefix, jam it with other lines, then remove and rebuild.
 
     Every teacher suffix fits its displayed budget and the final witness strictly
@@ -68,7 +68,7 @@ def trajectory(record, rng, *, repair=True, horizon=192, max_points=64, retained
             for j in range(n):
                 target[i][j] *= -1
                 target[j][i] *= -1
-    env = SignEnv(problem, horizon=horizon, max_lines=max_points)
+    env = env_factory(problem, horizon=horizon, max_lines=max_points)
     env.reset(options={"seidel": initial})
     env.limit_budget(rng.randint(turns, horizon))
     ident = digest([problem.parameters(), record["geometry_class"], initial, target, env.state.remaining])
