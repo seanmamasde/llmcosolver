@@ -52,6 +52,7 @@ def teacher_rows(root, actions, target_size):
                "initial_size": initial, "remaining": env.state.remaining, "action": action,
                "kind": action["action"], "on_policy": False}
         row["messages"] = [*env.messages(), {"role": "assistant", "content": json.dumps(action, separators=(",", ":"))}]
+        row["prompt_id"], row["example_id"] = digest(row["messages"][:-1]), digest(row["messages"])
         parsed = env.parse_action(action)
         if parsed is None or not env.is_legal(parsed) or env.step(parsed)[-1]["invalid_action"]:
             raise ValueError("teacher action failed exact replay")

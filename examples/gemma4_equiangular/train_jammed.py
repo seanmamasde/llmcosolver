@@ -24,7 +24,7 @@ from llmcosolver.equiangular_jammed import Curriculum, environment
 from llmcosolver.group_rollouts import COLLECTOR_SEMANTICS, collect_group
 from llmcosolver.learning import LossConfig, update
 from llmcosolver.models import load_lora
-from llmcosolver.online_rl import checkpoint, disk_metrics, disk_stop_reason
+from llmcosolver.online_rl import checkpoint, disk_metrics, disk_stop_reason, stage_sft_base
 from llmcosolver.rollout_process import SubprocessVllmPolicy, file_digest
 from llmcosolver.search_probes import bind_probe_state, digest, evaluate_fixed_probes, probe_due
 from llmcosolver.search_trace import json_value
@@ -52,6 +52,22 @@ def load_parent(trainer, cfg, identity):
             "old_data_identity": state["data_state"], "new_data_identity": identity,
             "optimizer_preserved": True, "adapter_preserved": True,
             "adam_steps": sorted({int(s["step"]) for s in trainer.optimizer.state.values() if "step" in s})}
+
+
+def initialize_training(trainer, cfg, identity, out):
+    """Restore this run, explicitly migrate a parent, or start a fresh RL adapter."""
+    if (out/"latest.pt").exists():
+        trainer.load(out/"latest.pt")
+        if trainer.data_state != identity:
+            raise ValueError("jammed resume contract changed")
+        return {"kind":"resume", "round":trainer.round}
+    if cfg.get("parent_checkpoint"):
+        return {"kind":"parent_migration", **load_parent(trainer,cfg,identity)}
+    if trainer.round or trainer.optimizer.state:
+        raise ValueError("fresh RL requires a fresh adapter optimizer")
+    trainer.data_state = identity
+    return {"kind":"fresh_sft_reference", "round":0, "sft_adapter":cfg["sft_adapter"],
+            "sft_adapter_sha256":cfg["sft_adapter_sha256"], "adam_steps":[], "reference_id":trainer.reference_id}
 
 
 def main():
@@ -87,10 +103,20 @@ def main():
         atomic_json(out/"workers"/f"rank{rank}.json", dict(phase=name,time=time.time(),**extra))
 
     try:
-        model_path = Path(cfg["reference_model_path"])
+        if cfg.get("parent_checkpoint"):
+            model_path = Path(cfg["reference_model_path"])
+        else:
+            adapter = Path(cfg["sft_adapter"])
+            if file_digest(adapter/"adapter_model.safetensors") != cfg["sft_adapter_sha256"]:
+                raise ValueError("fresh SFT adapter checksum differs")
+            phase("stage_sft_base")
+            if local == 0:
+                stage_sft_base(cfg)
+            dist.barrier()
+            model_path = Path(cfg["local_root"])/"merged_sft"
         stage = json.loads((model_path/"stage_manifest.json").read_text())
         reference = hashlib.sha256(json.dumps(stage, sort_keys=True).encode()).hexdigest()
-        if reference != cfg["reference_id"] or len(set(gather(reference))) != 1:
+        if (cfg.get("reference_id") is not None and reference != cfg["reference_id"]) or len(set(gather(reference))) != 1:
             raise ValueError("frozen reference changed")
         curriculum = Curriculum(cfg)
         phase("model_loading")
@@ -108,7 +134,8 @@ def main():
                         reference_id=reference,world_size=world,context=cfg["context"],new_tokens=cfg["new_tokens"],
                         seed=cfg["seed"],teacher="completed_group_no_improvement_then_same_root_CE",
                         stop_ids=sorted(stop_ids(model,tokenizer)|{int(tokenizer.eos_token_id)}),
-                        parent_checkpoint_sha256=cfg["parent_checkpoint_sha256"],
+                        parent_checkpoint_sha256=cfg.get("parent_checkpoint_sha256"),
+                        sft_adapter_sha256=cfg.get("sft_adapter_sha256"),
                         runtime_sha256={str(path.relative_to(Path(cfg["project_root"]))):file_digest(path) for path in
                             [Path(__file__), *[Path(cfg["project_root"])/"llmcosolver"/name for name in
                                 ("equiangular_jammed.py","group_rollouts.py","search.py","search_probes.py","learning.py")]]},
@@ -116,14 +143,13 @@ def main():
                             ("sign_env.py","problems/equiangular_lines/extension.py")},
                         probe_interval=20,capacity=96)
         continuing = (out/"latest.pt").exists()
-        if continuing:
-            trainer.load(out/"latest.pt")
-            if trainer.data_state != identity: raise ValueError("jammed resume contract changed")
-        else:
-            migrated = load_parent(trainer,cfg,identity)
-            if rank == 0: atomic_json(out/"migration.json",migrated)
+        initialized = initialize_training(trainer,cfg,identity,out)
+        if rank == 0:
+            atomic_json(out/"initialization.json",initialized)
+            if initialized["kind"] == "parent_migration":
+                atomic_json(out/"migration.json",initialized)
         trainer.data_state = identity
-        parent_round = cfg["parent_round"]
+        parent_round = cfg.get("parent_round", 0)
         if trainer.round < parent_round: raise ValueError("checkpoint predates declared curriculum parent")
         if rank == 0:
             logger = wandb.init(project=cfg["wandb_project"],entity=cfg["wandb_entity"],id=cfg["wandb_id"],

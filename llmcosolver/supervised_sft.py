@@ -32,10 +32,19 @@ def rows_for(directory, split):
     directory = Path(directory)
     manifest = json.loads((directory / "manifest.json").read_text())
     path = directory / f"{split}.jsonl.gz"
-    if hashlib.sha256(path.read_bytes()).hexdigest() != manifest["splits"][split]["sha256"]:
+    entry = manifest["splits"][split]
+    expected = entry.get("actions_sha256", entry.get("sha256"))
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         raise ValueError("SFT split checksum differs")
     with gzip.open(path, "rt") as handle:
         return [json.loads(line) for line in handle]
+
+
+def evaluation_splits(cfg):
+    splits = cfg.get("evaluation_splits", ["validation", "ood"])
+    if not isinstance(splits, list) or not splits or len(set(splits)) != len(splits) or any(s not in ("validation", "ood") for s in splits):
+        raise ValueError("choose distinct held-out action splits for SFT evaluation")
+    return splits
 
 
 def encode_row(tokenizer, row, context, new_tokens):
@@ -149,12 +158,15 @@ def train(cfg):
     make_env = getattr(importlib.import_module(module), name)
     manifest_path = Path(cfg["data"]) / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
+    eval_splits = evaluation_splits(cfg)
     identity = dict(dataset_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
                     model=cfg["model"], world_size=world, context=cfg["context"], new_tokens=cfg["new_tokens"],
                     seed=cfg["seed"], examples_per_rank=cfg["examples_per_rank"], lr=cfg["lr"],
                     environment_factory=cfg["environment_factory"], target_tokens="action_JSON_plus_one_EOS",
                     model_revision=cfg["model_revision"], dataset_manifest=manifest)
-    all_rows = {split: rows_for(cfg["data"], split) for split in ("train", "validation", "ood")}
+    if "evaluation_splits" in cfg:
+        identity["evaluation_splits"] = eval_splits
+    all_rows = {split: rows_for(cfg["data"], split) for split in ("train", *eval_splits)}
     # Data were exactly replayed during generation; validate independent samples again.
     for rows in all_rows.values():
         validate_rows(rows[rank:rank+8], make_env)
@@ -231,12 +243,12 @@ def train(cfg):
 
     try:
         print(f"SFT_PHASE rank={rank} initial_validation", flush=True)
-        metrics = evaluate(model, tokenizer, {s: all_rows[s] for s in ("validation", "ood")},
+        metrics = evaluate(model, tokenizer, {s: all_rows[s] for s in eval_splits},
                            make_env, cfg, trainer.round, out, rank, world)
         log(trainer.round, metrics)
         trainer.save(out / "latest.pt")
         for step in range(trainer.round+1, maximum+1):
-            should_stop = torch.tensor(int(stopped or time.time() >= cfg["deadline"]-cfg.get("shutdown_margin", 600)),
+            should_stop = torch.tensor(int(stopped or (out/"STOP_SFT").exists() or time.time() >= cfg["deadline"]-cfg.get("shutdown_margin", 600)),
                                        device=f"cuda:{local}")
             if dist.is_initialized():
                 dist.all_reduce(should_stop, op=dist.ReduceOp.MAX)
@@ -254,7 +266,7 @@ def train(cfg):
                        "train/action_eos_tokens": update["imitation_tokens"], "train/update_seconds": time.monotonic()-tick,
                        "train/lr": cfg["lr"], "train/policy_tokens": update["policy_tokens"]}
             if step % cfg["eval_interval"] == 0 or step == maximum:
-                metrics.update(evaluate(model, tokenizer, {s: all_rows[s] for s in ("validation", "ood")},
+                metrics.update(evaluate(model, tokenizer, {s: all_rows[s] for s in eval_splits},
                                         make_env, cfg, step, out, rank, world))
             log(step, metrics)
             if rank == 0:
