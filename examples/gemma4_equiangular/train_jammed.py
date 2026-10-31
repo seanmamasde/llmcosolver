@@ -190,6 +190,7 @@ def main():
                                       pad_id=tokenizer.pad_token_id,train_mode=True))
             optimizer.zero_grad(set_to_none=True)
             summaries = gather(dict(rank=rank,roots=roots,teacher=teacher_stats,policy_examples=len(samples),
+                                    complete_groups=sum(g["complete"] for g in groups),
                                     informative_groups=sum(bool(g["examples"]) for g in groups),
                                     improved_roots=sum(max(g["best_sizes"])>g["initial_size"] for g in groups),
                                     best_sizes=[g["best_sizes"] for g in groups],rollout=policy.stats,
@@ -204,10 +205,14 @@ def main():
             metrics.update({"roots/strict_jammed_fraction":1.,"roots/groups":sum(len(s["roots"]) for s in summaries),
                             "roots/improved":sum(s["improved_roots"] for s in summaries),
                             "groups/informative":sum(s["informative_groups"] for s in summaries),
+                            "groups/complete":sum(s["complete_groups"] for s in summaries),
                             "teacher/failed_roots":sum(s["teacher"]["failed_roots"] for s in summaries),
                             "teacher/selected_actions":sum(s["teacher"]["teacher_actions_selected"] for s in summaries),
                             "samples/policy_examples":sum(s["policy_examples"] for s in summaries),
                             "train/round_seconds":max(s["seconds"] for s in summaries),**disk_metrics(cfg)})
+            for d in sorted({r["dimension"] for s in summaries for r in s["roots"]}):
+                metrics[f"roots/d{d}"] = sum(r["dimension"] == d for s in summaries for r in s["roots"])
+            metrics["roots/improvement_fraction"] = metrics["roots/improved"]/metrics["roots/groups"]
             for k in policy.stats:
                 metrics[f"rollout/{k}"] = max(s["rollout"][k] for s in summaries) if "error" in k else sum(s["rollout"][k] for s in summaries)
             if probe_due(step-parent_round,cfg["probe"]): probe()
