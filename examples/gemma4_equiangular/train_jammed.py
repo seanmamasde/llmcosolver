@@ -137,6 +137,8 @@ def main():
         policy = SubprocessVllmPolicy(cfg,str(model_path),tokenizer,Path(cfg["local_root"])/f"rank{rank}",local,stop_ids(model,tokenizer))
         trainer.policy = policy
         probe_manifest = curriculum.fixed_probes(cfg["probe"])
+        probe_manifest["rollout"] = dict(context=cfg["context"],new_tokens=cfg["new_tokens"],
+                                          candidate_limit=cfg["candidate_limit"],sampling="temperature=1,top_p=1,top_k=all")
         if len(set(gather(digest(probe_manifest)))) != 1: raise ValueError("probe mismatch across ranks")
         bind_probe_state(trainer,probe_manifest,cfg["probe"],out,write=rank==0)
         dist.barrier()
