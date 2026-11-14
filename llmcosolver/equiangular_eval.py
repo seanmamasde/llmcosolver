@@ -40,6 +40,15 @@ def select_manifest(manifest, cohorts, slot):
                                                     if c["cohort"] == cohort}) for cohort in cohorts}}
 
 
+def inference_config(release):
+    config = release["inference"]
+    required = {"context", "new_tokens", "candidate_limit", "vllm",
+                "logprob_check_examples", "logprob_mean_tolerance"}
+    if required - config.keys():
+        raise ValueError(f"incomplete inference configuration: {sorted(required - config.keys())}")
+    return dict(config)
+
+
 def preflight(manifest):
     from extremal import get_problem
     from .equiangular_jammed import environment, require_jammed
@@ -82,6 +91,7 @@ def evaluate(args, manifest):
     from .supervised_sft import atomic_json
 
     release = json.loads((args.models / "release.json").read_text())
+    cfg = inference_config(release)
     checkpoint = release["checkpoints"][str(args.checkpoint)]
     adapter = args.models / checkpoint["path"]
     if file_digest(adapter / "adapter_model.safetensors") != checkpoint["adapter_sha256"]:
@@ -108,7 +118,7 @@ def evaluate(args, manifest):
             atomic_json(args.out / "manifest.json", manifest)
         if world > 1:
             dist.barrier()
-        cfg = {**release["inference"], "master_port": int(os.environ.get("MASTER_PORT", "29500")),
+        cfg = {**cfg, "master_port": int(os.environ.get("MASTER_PORT", "29500")),
                "model": str(args.model), "out": str(args.out)}
         model, tokenizer = load_lora(str(args.model), adapter_path=str(adapter), device=str(device))
         model.eval()
@@ -175,7 +185,7 @@ def main():
         master = json.loads(master_path.read_text())
         manifest = select_manifest(master, args.cohorts, args.frontier_slot)
         if args.command == "verify":
-            verify_files(args.models)
+            inference_config(verify_files(args.models))
             verify_files(args.data)
             if file_digest(args.data.parent / "equiangular_lines.parquet") != data_release["corpus_parquet_sha256"]:
                 raise ValueError("primary witness corpus differs from the published release")

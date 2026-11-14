@@ -14,12 +14,18 @@ separately. `release.json` pins immutable Hugging Face revisions.
 Run these commands from a new parent directory, using Python3.12. The matching
 `eql-eval-20261115` tags pin the code as well as the Hub artifacts:
 
+First request access on the existing
+[dataset page](https://huggingface.co/datasets/seanmamasde/extremal) and have the
+repository owner approve it. This dataset uses a manual access gate. Log in with
+your own read token from that approved account; the model repository is ungated.
+
 ```bash
 git clone --branch eql-eval-20261115 https://github.com/seanmamasde/extremal.git
 git clone --branch eql-eval-20261115 https://github.com/seanmamasde/llmcosolver.git
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install './extremal[data]' './llmcosolver[eql]'
+hf auth login
 python -m llmcosolver.equiangular_eval download \
   --release llmcosolver/examples/gemma4_equiangular/release.json \
   --out artifacts/eql

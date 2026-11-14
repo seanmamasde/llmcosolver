@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from llmcosolver.equiangular_eval import select_manifest, verify_files
+from llmcosolver.equiangular_eval import inference_config, select_manifest, verify_files
 from llmcosolver.rollout_process import file_digest
 from llmcosolver.search_probes import digest
 
@@ -35,3 +35,11 @@ def test_artifact_verification_rejects_corruption_and_path_escape(tmp_path):
     (tmp_path / "release.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="escapes"):
         verify_files(tmp_path)
+
+
+def test_preflight_requires_the_backend_logprob_checks_before_gpu_work():
+    config = dict(context=8192, new_tokens=32, candidate_limit=64, vllm={})
+    with pytest.raises(ValueError, match="logprob_mean_tolerance"):
+        inference_config({"inference": config})
+    config.update(logprob_check_examples=4, logprob_mean_tolerance=0.1)
+    assert inference_config({"inference": config}) == config
