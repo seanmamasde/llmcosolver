@@ -11,14 +11,15 @@ separately. `release.json` pins immutable Hugging Face revisions.
 
 ## Clone and download
 
-Run these commands from a new parent directory, using Python3.12:
+Run these commands from a new parent directory, using Python3.12. The matching
+`eql-eval-20261115` tags pin the code as well as the Hub artifacts:
 
 ```bash
-git clone --branch jammed-eql https://github.com/seanmamasde/extremal.git
-git clone --branch jammed-eql https://github.com/seanmamasde/llmcosolver.git
+git clone --branch eql-eval-20261115 https://github.com/seanmamasde/extremal.git
+git clone --branch eql-eval-20261115 https://github.com/seanmamasde/llmcosolver.git
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e './extremal[data]' -e './llmcosolver[eql]'
+python -m pip install './extremal[data]' './llmcosolver[eql]'
 python -m llmcosolver.equiangular_eval download \
   --release llmcosolver/examples/gemma4_equiangular/release.json \
   --out artifacts/eql
@@ -30,6 +31,8 @@ python -m llmcosolver.equiangular_eval verify \
 The CPU verification checks artifact SHA256s, exact feasibility and strict
 jamming of every selected root. The default fixed OOD bank is26 geometries,
 two seeds each:32/10/10 attempts in d18/19/20. No training state is loaded.
+Use the regular installation shown above when running from the parent directory;
+an editable install can be shadowed by the outer clone directories of the same names.
 
 Dataset: https://huggingface.co/datasets/seanmamasde/extremal
 
