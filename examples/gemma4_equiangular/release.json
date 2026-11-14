@@ -1,8 +1,8 @@
 {
   "format": "eql-release-pins.v1",
   "code": {
-    "extremal": "a1cfb8ae48cf3a929bfd60029773808f18411773",
-    "llmcosolver": "1fed1862a7442d730487bb6a9657a5c4062af3a9"
+    "extremal": "fb89ed1b8bcd8d40bb9b19fa409ec13fca299960",
+    "llmcosolver": "00e6ba82abf1100e3cd72a4fb4eb32a683b632ad"
   },
   "data": {
     "repo": "seanmamasde/extremal",
@@ -16,7 +16,7 @@
   "models": {
     "repo": "seanmamasde/gemma4_equiangular",
     "repo_type": "model",
-    "revision": "6329c546954848f1988f79e042c84cb81234ffca",
+    "revision": "37786a29c20473a6408df0bb579f01266ca00267",
     "patterns": [
       "*"
     ]
