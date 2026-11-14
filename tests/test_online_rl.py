@@ -128,6 +128,24 @@ def test_owned_launcher_is_reaped_when_sigterm_is_ignored():
         child.wait(timeout=5)
 
 
+def test_inference_ports_are_independent_of_visible_gpu_uuid(tmp_path,monkeypatch):
+    import llmcosolver.rollout_process as module
+
+    calls=[]
+    def process(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(start=lambda:None)
+    context=SimpleNamespace(Pipe=lambda:(object(),SimpleNamespace(close=lambda:None)),Process=process)
+    monkeypatch.setattr(module.mp,"get_context",lambda method:context)
+    monkeypatch.setattr(SubprocessVllmPolicy,"_receive",lambda self,timeout:{"ready":True})
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES","GPU-first,GPU-second")
+    for rank in (0,1):
+        SubprocessVllmPolicy({"master_port":32000},"model",SimpleNamespace(eos_token_id=1),
+                             tmp_path/str(rank),rank,{1})
+    assert [c["args"][4] for c in calls]==["GPU-first","GPU-second"]
+    assert [c["args"][-1] for c in calls]==[32100,32101]
+
+
 def test_external_resume_preserves_adam_and_prefers_new_local_checkpoint(tmp_path):
     from test_learning import TinyLM
     from llmcosolver.learning import update

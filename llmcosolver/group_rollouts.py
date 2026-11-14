@@ -5,6 +5,7 @@ import random
 import time
 
 from .learning import Example
+from .repair_planning import observe, set_context
 
 COLLECTOR_SEMANTICS = "independent_group_returns_certified_stop_v2"
 
@@ -16,6 +17,7 @@ def collect_group(env, policy, *, group_size=8, decisions=256, seed=17, deadline
     rng = random.Random(seed)
     streams = [random.Random(rng.randrange(2**31)) for _ in envs]
     paths = [[] for _ in envs]
+    histories = [{} for _ in envs]
     reasons = [None]*group_size
     initial = env.info()["best_objective"]
     upper = env.info().get("reference", {}).get("upper")
@@ -32,6 +34,10 @@ def collect_group(env, policy, *, group_size=8, decisions=256, seed=17, deadline
         if not active:
             break
         seeds = [streams[i].randrange(2**31) for i in active]
+        contexts = {}
+        for i in active:
+            status, histories[i], _ = observe(envs[i], histories[i])
+            contexts[i] = set_context(envs[i],status,remaining=decisions-decision,budget_kind="trajectory_decisions")
         batch = getattr(policy, "propose_batch", None)
         samples = (batch([envs[i] for i in active], seeds) if batch is not None else
                    [policy.propose(envs[i], 1, s)[0] for i, s in zip(active, seeds, strict=True)])
@@ -44,7 +50,9 @@ def collect_group(env, policy, *, group_size=8, decisions=256, seed=17, deadline
                 action = None
             _, reward, terminated, truncated, info = envs[i].step(action if action is not None else -1)
             paths[i].append(dict(proposal=sample, seed=sample_seed, state=state, reward=reward,
-                                 info=info, terminated=terminated, truncated=truncated))
+                                  info=info, terminated=terminated, truncated=truncated))
+            if contexts[i] is not None:
+                paths[i][-1]["planning_context"] = contexts[i]
             if info["invalid_action"]:
                 reasons[i] = "invalid_action"
             elif upper is not None and info["best_objective"] >= upper:

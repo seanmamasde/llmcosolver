@@ -62,6 +62,8 @@ class SearchConfig:
     max_nodes: int = 12288
     exploration: float = 0.4
     policy_prior: bool = False
+    frontier_from_root: bool = False
+    repair_planning: bool = False
     efficiency_bonus: float = 0.25
     invalid_reward: float = -1.0
     force_kinds: tuple[str, ...] = ("ADD", "REMOVE", "SIGN", "COMMIT", "DELETE")
@@ -82,6 +84,10 @@ class SearchConfig:
             raise ValueError("search budgets must be positive integers")
         if self.max_nodes < 2 or self.exploration < 0 or self.efficiency_bonus < 0:
             raise ValueError("invalid search configuration")
+        if type(self.frontier_from_root) is not bool:
+            raise ValueError("frontier_from_root must be a boolean")
+        if type(self.repair_planning) is not bool:
+            raise ValueError("repair_planning must be a boolean")
         if not all(
             math.isfinite(x)
             for x in (self.exploration, self.efficiency_bonus, self.invalid_reward)

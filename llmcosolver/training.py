@@ -70,6 +70,7 @@ class Trainer:
         self.reference_id = reference_id
         self.data_state = {}
         self.evaluation_state = {}
+        self.pending_probe = None
         self.search_migrations = []
         self.search_config, self.loss_config, self.config = (
             search_config,
@@ -219,6 +220,7 @@ class Trainer:
                 "reference_id": self.reference_id,
                 "data_state": self.data_state,
                 "evaluation_state": self.evaluation_state,
+                "pending_probe": self.pending_probe,
                 "format": "llmcosolver.resume.v1",
             },
             temporary,
@@ -240,6 +242,8 @@ class Trainer:
         state["train_config"].setdefault("expert_train_mode", False)
         state["train_config"].setdefault("informative_only", False)
         state["search_config"].setdefault("policy_prior", False)
+        state["search_config"].setdefault("frontier_from_root", False)
+        state["search_config"].setdefault("repair_planning", False)
         for key, config in (
             ("search_config", self.search_config),
             ("loss_config", self.loss_config),
@@ -265,6 +269,7 @@ class Trainer:
         self.round = state["round"]
         self.data_state = state["data_state"]
         self.evaluation_state = state.get("evaluation_state", {})
+        self.pending_probe = state.get("pending_probe")
         self.search_migrations = state.get("search_migrations", [])
         if migrating:
             self.search_migrations.append(dict(from_semantics=previous_search, to_semantics=SEARCH_SEMANTICS,

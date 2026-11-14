@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .search_trace import json_value
 from .search import SEARCH_SEMANTICS
+from .repair_planning import observe
 
 
 def normalized(value):
@@ -24,6 +25,9 @@ def inspect(path, make_env):
     env = make_env(header["case"]["root"])
     env.limit_budget(start["config"]["horizon"])
     envs, nodes, proposals = {0: env}, {}, {}
+    planning, histories = {}, {}
+    if start["config"].get("repair_planning"):
+        planning[0], histories[0], _ = observe(env,{})
     kinds, sign_coverage = Counter(), Counter()
     prompts = generations = 0
     for event in events:
@@ -31,6 +35,8 @@ def inspect(path, make_env):
         if kind == "selection":
             active = event["node"]
             generation = None
+        elif kind == "planning_context":
+            envs[event["node"]].set_planning_context(event["context"])
         elif kind == "prompt":
             assert event["messages"] == envs[active].messages(event["candidate_limit"])
             prompt = event
@@ -70,7 +76,11 @@ def inspect(path, make_env):
                     info = child.step(action if action is not None else -1)[-1]
                     assert bool(info["invalid_action"]) == delta["invalid"]
                     envs[i] = child
+                    if start["config"].get("repair_planning"):
+                        planning[i], histories[i], _ = observe(child,histories[delta["parent"]])
                 nodes.setdefault(i, {}).update(delta)
+                if start["config"].get("repair_planning") and "planning" in delta:
+                    assert delta["planning"] == planning[i], (i,"planning state")
                 if "state" in delta:
                     assert normalized(envs[i].state) == delta["state"], (i, "state")
                     assert normalized(envs[i].key()) == delta["environment_key"], (i, "key")

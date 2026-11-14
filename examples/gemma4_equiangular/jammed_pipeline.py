@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import time
 
@@ -46,12 +47,32 @@ def configure_rl(root):
     return cfg
 
 
+def launch_stage(cfg, config_path, log):
+    processes = []
+    for rank, node in enumerate(cfg["nodes"]):
+        command = [cfg["host_python"], str(Path(__file__).with_name("run_rl.py")),
+                   "--config", str(config_path), "--node-rank", str(rank)]
+        if rank:
+            command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+                       node["compute_host"], shlex.join(command)]
+        processes.append(subprocess.Popen(command, cwd=cfg["project_root"], stdin=subprocess.DEVNULL,
+                                          stdout=log, stderr=subprocess.STDOUT))
+    failed = False
+    while any(p.poll() is None for p in processes):
+        if not failed and any(p.poll() not in (None, 0) for p in processes):
+            failed = True
+            atomic_json(Path(cfg["out"])/"failure_pipeline.json", dict(time=time.time(),
+                reason="node launcher failed", returncodes=[p.poll() for p in processes]))
+        time.sleep(1)
+    return int(any(p.returncode for p in processes))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root",type=Path,required=True)
     args=parser.parse_args()
     root=args.root.resolve()
-    first=load(root/"sft/config.json")
+    first=load(root/("rl" if (root/"rl/latest.pt").exists() else "sft")/"config.json")
     require_owner({**first,**first["nodes"][0]})
     with (root/"pipeline.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -77,26 +98,24 @@ def main():
                 state=dict(pid=os.getpid(),jobid=cfg["nodes"][0]["jobid"],stage=stage,attempt=attempt,
                            status="running",started_at=time.time(),before=before)
                 atomic_json(root/"pipeline_state.json",state)
-                command=[cfg["host_python"],str(Path(__file__).with_name("run_rl.py")),
-                         "--config",str(directory/"config.json"),"--node-rank","0"]
                 with (root/f"{stage}_pipeline.log").open("a") as log:
-                    result=subprocess.run(command,cwd=cfg["project_root"],stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT)
+                    returncode=launch_stage(cfg,directory/"config.json",log)
                 finish=load(directory/"finished.json")
                 after=load(directory/"progress.json").get("step" if stage=="sft" else "round",before)
-                state.update(returncode=result.returncode,after=after,updated_at=time.time())
+                state.update(returncode=returncode,after=after,updated_at=time.time())
                 atomic_json(root/"pipeline_state.json",state)
-                if stage=="sft" and result.returncode==0 and completed_sft(directory):
+                if stage=="sft" and returncode==0 and completed_sft(directory):
                     break
-                if stage=="rl" and result.returncode==0 and finish.get("reason") in ("requested_stop","allocation_deadline","round_limit"):
+                if stage=="rl" and returncode==0 and finish.get("reason") in ("requested_stop","allocation_deadline","round_limit"):
                     atomic_json(root/"pipeline_state.json",{**state,"status":"finished","result":finish})
                     return
                 if (root/"STOP_PIPELINE").exists() or (directory/("STOP_SFT" if stage=="sft" else "STOP_RL")).exists():
                     atomic_json(root/"pipeline_state.json",{**state,"status":"stopped"});return
                 if time.time()>=cfg["deadline"]-cfg["shutdown_margin"]:
                     atomic_json(root/"pipeline_state.json",{**state,"status":"allocation_deadline"});return
-                processes=subprocess.check_output(["nvidia-smi","--query-compute-apps=pid","--format=csv,noheader"],text=True)
+                free=subprocess.check_output(["nvidia-smi","--query-gpu=memory.free","--format=csv,noheader,nounits"],text=True)
                 no_progress=no_progress+1 if after<=before else 0
-                if processes.strip() or no_progress>=2 or finish.get("reason") in ("shared_disk_reserve","local_disk_reserve","run_size_cap"):
+                if min(map(int,free.split()))<90*1024 or no_progress>=2 or finish.get("reason") in ("shared_disk_reserve","local_disk_reserve","run_size_cap"):
                     atomic_json(root/"pipeline_state.json",{**state,"status":"blocked","reason":"residual CUDA processes, resource limit, or repeated no-progress exit"});return
                 archive=directory/"attempts"/str(time.time_ns());archive.mkdir(parents=True)
                 for p in directory.glob("failure_*.json"):

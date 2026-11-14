@@ -26,7 +26,8 @@ def fixed_probe_manifest(rows_by_split, cfg, options, data_identity, train_geome
         raise ValueError("choose exactly one of a probe interval or a wall-time fraction")
     if ("interval" in options and (type(options["interval"]) is not int or options["interval"] < 1)
             or "time_fraction" in options and not 0 < options["time_fraction"] < 1
-            or not math.isfinite(options["max_seconds"]) or options["max_seconds"] <= 0):
+            or options["max_seconds"] is not None and (
+                not math.isfinite(options["max_seconds"]) or options["max_seconds"] <= 0)):
         raise ValueError("positive fixed-probe schedule and walltime budget required")
     if type(options.get("save_slots", 2)) is not int or options.get("save_slots", 2) < 1:
         raise ValueError("at least one probe result slot is required")

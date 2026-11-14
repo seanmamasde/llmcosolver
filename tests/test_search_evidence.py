@@ -165,3 +165,41 @@ def test_frontier_respects_disabled_policy_prior():
                         expansions=2, force_kinds=(), policy_prior=False), trace=trace)
         selected = [e for e in trace.events if e["event"] == "selection"]
         assert result.nodes[selected[1]["node"]].proposal.action == 1
+
+
+def test_tree_frontier_searches_a_smaller_unvisited_sibling_before_large_detours():
+    @dataclass(frozen=True)
+    class BranchState:
+        route: tuple = ()
+        remaining: int = 8
+        terminated: bool = False
+
+    class Repair:
+        action_exhaustive = True
+        def __init__(self,state=BranchState()):self.state=state
+        def clone(self):return Repair(self.state)
+        def limit_budget(self,n):self.state=replace(self.state,remaining=min(n,self.state.remaining))
+        def key(self):return self.state
+        def candidate_actions(self):return [] if self.state.terminated else [0,1] if not self.state.route or self.state.route[0]==0 else [0]
+        def action_dict(self,a):return {"action":"ADVANCE","id":a}
+        def parse_action(self,text):return json.loads(text)["id"]
+        def info(self):
+            solved=self.state.route[:2]==(1,0)
+            return dict(objective=11 if solved else 9 if self.state.route[:1]==(1,) else 10,
+                        best_objective=11 if solved else 10)
+        def best_solution(self):return list(self.state.route)
+        def step(self,a):
+            assert a in self.candidate_actions()
+            route=(*self.state.route,a);remaining=self.state.remaining-1
+            self.state=BranchState(route,remaining,route[:2]==(1,0) or remaining==0)
+            return None,0,self.state.terminated,False,{**self.info(),"invalid_action":False}
+
+    class Policy:
+        def propose(self,env,count,seed):
+            return [Proposal(a,json.dumps(env.action_dict(a))) for a in env.candidate_actions()]
+
+    config=SearchConfig(horizon=8,lookahead=2,children=2,overgenerate=1,expansions=4,resamples=1,force_kinds=())
+    assert search(Repair(),Policy(),config).best.env.info()["best_objective"]==10
+    result=search(Repair(),Policy(),replace(config,frontier_from_root=True))
+    assert result.best.env.info()["best_objective"]==11
+    assert result.root.children[1].attempts>0

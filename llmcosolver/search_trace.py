@@ -35,7 +35,7 @@ class SearchTrace:
             values = {key: getattr(node, key) for key in (
                 "depth", "visits", "attempts", "own", "prefix", "continuation", "credit",
                 "invalid", "terminal", "exhausted", "advantage", "imitation_weight", "sample_count", "proposal",
-                "local_calls", "training_credit", "comparison_calls", "advantage_ready")}
+                "local_calls", "training_credit", "comparison_calls", "advantage_ready", "planning")}
             values.update(parent=index.get(node.parent), canonical=index.get(node.canonical),
                           children=[index[c] for c in node.children], return_history=list(node.return_history))
             previous = self.previous.get(i, {})

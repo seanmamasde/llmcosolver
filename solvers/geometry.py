@@ -7,6 +7,7 @@ from math import factorial
 import pynauty
 
 from extremal.exact import Quadratic, angle, sign
+from llmcosolver.geometry import seidel_graph, seidel_key
 
 
 def inverse(value):
@@ -75,33 +76,6 @@ def seidel_extensions(seidel, alpha, dimension):
                 [list(old) + [s] for old, s in zip(seidel, row)] + [row + [0]],
                 rank + (residual_sign > 0),
             )
-
-
-def seidel_graph(seidel):
-    """Faithful 3N-vertex two-colored graph for switching/permutation equivalence."""
-    n = len(seidel)
-    adjacency = {i: set() for i in range(3 * n)}
-
-    def edge(a, b):
-        adjacency[a].add(b)
-        adjacency[b].add(a)
-
-    for i in range(n):
-        edge(i, n + 2 * i)
-        edge(i, n + 2 * i + 1)
-        for j in range(i):
-            for orientation in (0, 1):
-                other = orientation if seidel[i][j] == 1 else 1 - orientation
-                edge(n + 2 * i + orientation, n + 2 * j + other)
-    return pynauty.Graph(
-        3 * n,
-        adjacency_dict={i: sorted(v) for i, v in adjacency.items()},
-        vertex_coloring=[set(range(n)), set(range(n, 3 * n))],
-    )
-
-
-def seidel_key(seidel):
-    return pynauty.certificate(seidel_graph(seidel))
 
 
 def labelled_seidel_count(seidel):

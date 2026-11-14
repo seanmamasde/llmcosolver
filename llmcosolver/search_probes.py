@@ -29,6 +29,8 @@ def bind_probe_state(trainer, manifest, options, output, *, write=True):
         expected["per_root_seconds"] = options["per_root_seconds"]
     if "time_fraction" in options:
         expected["time_fraction"] = options["time_fraction"]
+    for key in ("start_round","cohort_intervals"):
+        if key in options:expected[key]=options[key]
     previous = getattr(trainer, "evaluation_state", {})
     if previous and previous != expected:
         raise ValueError("fixed probe identity or schedule changed across resume")
@@ -49,12 +51,39 @@ def bind_probe_state(trainer, manifest, options, output, *, write=True):
 def probe_due(completed_round, options, *, initial=False, spent=0.0, last=None):
     """A fixed round interval, or a share of wall time: probe once training seconds
     since the previous probe reach last_probe_seconds * (1 - f) / f."""
+    if options and "cohort_intervals" in options:
+        return bool(due_cohorts(completed_round,options))
     if not options or initial:
         return bool(options)
     if "time_fraction" in options:
         fraction = options["time_fraction"]
         return last is not None and spent >= last*(1-fraction)/fraction
     return completed_round % options["interval"] == 0
+
+
+def due_cohorts(completed_round,options):
+    start=options.get("start_round",0)
+    if type(start) is not int or start<0:raise ValueError("nonnegative probe start round required")
+    intervals=options["cohort_intervals"]
+    if not intervals or any(type(n) is not int or n<1 for n in intervals.values()):
+        raise ValueError("positive per-cohort probe intervals required")
+    return [cohort for cohort,interval in intervals.items()
+            if completed_round>=start and (completed_round-start)%interval==0]
+
+
+def scheduled_manifest(manifest,options,completed_round):
+    if "cohort_intervals" not in options:return manifest
+    cohorts=set(due_cohorts(completed_round,options))
+    cycle=manifest.get("rotation_cycle",1)
+    if type(cycle) is not int or cycle<1:raise ValueError("positive frontier rotation cycle required")
+    slot=((completed_round-options.get("start_round",0))//options["interval"])%cycle
+    cases=[c for c in manifest["cases"] if c["cohort"] in cohorts and c.get("rotation_slot") in (None,slot)]
+    if not cases:raise ValueError("no probe cohort is due at this round")
+    if len(cases)==len(manifest["cases"]):return manifest
+    return {**manifest,"cases":cases,"parent_manifest_sha256":digest(manifest),
+            **({"rotation_slot":slot} if "rotation_cycle" in manifest else {}),
+            "unique_roots_per_cohort":{s:len({c.get("root_id",c["id"]) for c in cases if c["cohort"]==s})
+                                       for s in sorted({c["cohort"] for c in cases})}}
 
 
 @contextmanager
@@ -79,7 +108,8 @@ def evaluation_context(model):
 def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, deadline=None, per_root_seconds=None,
                      trace_directory=None, completed_round=None):
     """Return compact results, never Examples, teachers, or optimizer updates."""
-    config = SearchConfig(**manifest["search"])
+    configs={c["cohort"]:SearchConfig(**manifest.get("search_by_cohort",{}).get(c["cohort"],manifest["search"]))
+             for c in manifest["cases"]}
     records = []
     external = getattr(policy, "external", False)
     with evaluation_context(model):
@@ -94,7 +124,7 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
                     shutil.copytree(export, directory / "adapter")
                 sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                            for p in Path(__file__).parent.glob("*.py")}
-                for name in ("api.py", "search.py", "search_trace.py", "inspect_search_trace.py", "search_probes.py", "backends.py", "rollout_process.py", "supervised_sft.py", "learning.py", "training.py"):
+                for name in ("api.py", "search.py", "search_trace.py", "inspect_search_trace.py", "search_probes.py", "backends.py", "rollout_process.py", "supervised_sft.py", "learning.py", "training.py", "equiangular_jammed.py", "repair_planning.py", "geometry.py"):
                     destination = directory / "source" / name
                     destination.parent.mkdir(exist_ok=True)
                     shutil.copyfile(Path(__file__).with_name(name), destination)
@@ -104,13 +134,18 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
                     adapter_sha256=getattr(policy, "adapter_sha256", None), source_sha256=sources,
                     runtime_config=getattr(policy, "cfg", None),
                     created_at=time.time(), retention="all cases and rounds; no rotation",
-                    timing="same walltime cap; capture overhead included, compression after each search"))
+                    timing=("search budgets only; no walltime cutoff" if deadline is None and per_root_seconds is None
+                            else "walltime cap; capture overhead included")+"; compression after each search"))
             for case in manifest["cases"][rank::world]:
+                config=configs[case["cohort"]]
                 row = dict(id=case["id"], cohort=case["cohort"], dimension=case["dimension"],
                            angle=case["angle"], root_bucket=case["root_bucket"],
                            target_size=case["target_size"], target_kind=case["target_kind"],
                            initial_size=case["initial_size"], seed=case["seed"], complete=False)
                 row.update({key: case[key] for key in ("global_lower", "global_upper", "global_optimum", "fixed_angle_upper") if key in case})
+                row["protocol_sha256"]=digest(dict(case=case,search=manifest.get("search_by_cohort",{}).get(case["cohort"],manifest["search"]),
+                                                   rollout=manifest.get("rollout")))
+                row["call_budget"]=config.expansions
                 if deadline is not None and time.time() >= deadline:
                     records.append({**row, "stop_reason": "not_started_deadline"})
                     continue
@@ -160,6 +195,8 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
                     "best_path_synthetic_edges": synthetic_edges,
                     "generated_tokens": after.get("generated_tokens", 0)-before.get("generated_tokens", 0),
                     "seconds": search_seconds,
+                    "best_size_by_calls":result.best_by_calls,
+                    "planning_stats":result.planning_stats,
                     **({"trace": archive} if trace is not None else {})})
         finally:
             if external:
@@ -195,6 +232,8 @@ def aggregate_probes(manifest, records, completed_round):
             if lower_bound_cases:
                 metrics[prefix+"published_lower_bound_improvements"] = sum(r["best_size"] > r["global_lower"] for r in lower_bound_cases)
                 metrics[prefix+"published_lower_bound_improvement_fraction"] = sum(r["best_size"] > r["global_lower"] for r in lower_bound_cases)/len(lower_bound_cases)
+                metrics[prefix+"initial_published_lower_bound_improvements"] = sum(r["initial_size"]>r["global_lower"] for r in lower_bound_cases)
+                metrics[prefix+"policy_new_lower_bound_improvements"] = sum(r["best_size"]>max(r["initial_size"],r["global_lower"]) for r in lower_bound_cases)
             jammed = [r for r in attempted if r.get("root_bucket") == "strict_jammed"]
             if jammed:
                 metrics[prefix+"jammed_roots_evaluated"] = len(jammed)
@@ -222,7 +261,19 @@ def aggregate_probes(manifest, records, completed_round):
                         prefix+"mean_gain": average(lambda r: r["best_size"]-r["initial_size"]),
                         prefix+"improved_root_fraction": average(lambda r: r["best_size"] > r["initial_size"]),
                         prefix+"target_gap_closed_mean": average(lambda r: (r["best_size"]-r["initial_size"])/(r["target_size"]-r["initial_size"])),
-                        prefix+"search_calls_mean": average(lambda r: r["calls"])})
+                         prefix+"search_calls_mean": average(lambda r: r["calls"])})
+        planning=[r["planning_stats"] for r in done if r.get("planning_stats")]
+        if planning:
+            total=sum(sum(p["non_root_jam_actions"].values()) for p in planning)
+            metrics[prefix+"non_root_jam_geometries_per_case"]=sum(p["non_root_jam_geometries"] for p in planning)/len(planning)
+            metrics[prefix+"no_progress_return_edges_per_case"]=sum(p["no_progress_return_edges"] for p in planning)/len(planning)
+            if total:
+                metrics[prefix+"remove_fraction_at_non_root_jams"]=sum(p["non_root_jam_actions"].get("REMOVE",0) for p in planning)/total
+                metrics[prefix+"stop_fraction_at_non_root_jams"]=sum(p["non_root_jam_actions"].get("STOP",0) for p in planning)/total
+            best_total=sum(sum(p["incumbent_jam_actions"].values()) for p in planning)
+            if best_total:
+                metrics[prefix+"remove_fraction_at_incumbent_jams"]=sum(p["incumbent_jam_actions"].get("REMOVE",0) for p in planning)/best_total
+                metrics[prefix+"stop_fraction_at_incumbent_jams"]=sum(p["incumbent_jam_actions"].get("STOP",0) for p in planning)/best_total
         improved = [r for r in done if r["best_size"] > r["initial_size"]]
         metrics[prefix+"improved_paths_with_synthetic_edge_fraction"] = (
             sum(r["best_path_synthetic_edges"] > 0 for r in improved)/len(improved) if improved else 0.0)
@@ -233,6 +284,14 @@ def aggregate_probes(manifest, records, completed_round):
         for dimension in sorted({r["dimension"] for r in done}):
             selected = [r for r in done if r["dimension"] == dimension]
             metrics[prefix+f"best_seen_ratio_d{dimension}"] = sum(r["best_size"]/r["target_size"] for r in selected)/len(selected)
+            metrics[prefix+f"best_size_d{dimension}"] = max(r["best_size"] for r in selected)
+            metrics[prefix+f"best_start_size_d{dimension}"] = max(r["initial_size"] for r in selected)
+        prefixes=[r["best_size"] if r["calls"]<=1024 else r.get("best_size_by_calls",{}).get(1024,
+                    r.get("best_size_by_calls",{}).get("1024")) for r in done]
+        if all(v is not None for v in prefixes):
+            metrics[prefix+"mean_gain_at_1024_calls"]=sum(v-r["initial_size"] for v,r in zip(prefixes,done,strict=True))/len(done)
+            metrics[prefix+"published_lower_bound_improvements_at_1024_calls"]=sum(
+                r.get("global_lower") is not None and v>r["global_lower"] for v,r in zip(prefixes,done,strict=True))
     return metrics
 
 
@@ -240,7 +299,12 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
     import torch.distributed as dist
 
     started = time.monotonic()
-    deadline = min(cutoff, time.time()+options["max_seconds"])
+    if options["max_seconds"] is None:
+        if options.get("per_root_seconds") is not None:
+            raise ValueError("budget-only probes cannot have a per-root time limit")
+        deadline = None
+    else:
+        deadline = min(cutoff, time.time()+options["max_seconds"])
     attempt = time.time_ns()
     if dist.is_initialized():
         value = [deadline if rank == 0 else None, attempt if rank == 0 else None]
@@ -252,6 +316,8 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
                             per_root_seconds=options.get("per_root_seconds"), trace_directory=traces,
                             completed_round=completed_round)
     payload = dict(records=local, adapter_sha256=getattr(policy, "adapter_sha256", None), seconds=time.monotonic()-started)
+    if traces is not None:
+        atomic_json(traces/f"rank{rank}_results.json",payload)
     gathered = [None]*world
     if dist.is_initialized():
         dist.all_gather_object(gathered, payload)
@@ -262,6 +328,7 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
         raise ValueError("probe ranks evaluated different policy weights")
     records = sorted([r for value in gathered for r in value["records"]], key=lambda r: r["id"])
     metrics = aggregate_probes(manifest, records, completed_round)
+    if "rotation_slot" in manifest:metrics["probe_schedule/frontier_rotation_slot"]=manifest["rotation_slot"]
     metrics["timing/search_probe_seconds"] = max(value["seconds"] for value in gathered)
     if rank == 0:
         slot = (completed_round//options.get("interval", 1)) % options.get("save_slots", 2)

@@ -146,6 +146,8 @@ def checkpoint(trainer, tokenizer, out, rank):
             shutil.rmtree(old)
         atomic_json(out / "checkpoint.json", dict(round=trainer.round, saved_at=time.time(),
                     path=str(out / "latest.pt"), bytes=(out / "latest.pt").stat().st_size,
+                    pending_probe=trainer.pending_probe,
+                    adam_steps=sorted({int(s["step"]) for s in trainer.optimizer.state.values() if "step" in s}),
                     adapter_sha256=file_digest(out / "adapter/adapter_model.safetensors")))
     if dist.is_initialized():
         dist.barrier()

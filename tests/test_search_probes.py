@@ -175,6 +175,32 @@ def test_deadline_and_context_limits_are_reported_without_false_complete_scores(
     assert all(not r["complete"] and r["stop_reason"] == "context_budget" for r in records)
 
 
+def test_budget_only_probes_finish_every_case_despite_elapsed_walltime(tmp_path):
+    import gzip
+    from test_learning import TinyLM
+
+    rows, cfg, options = fixtures()
+    options.update(max_seconds=None, per_root_seconds=None, retain_traces=True)
+    manifest = fixed_probe_manifest(rows, cfg, options, {})
+    model, policy = TinyLM(), BaselineProbePolicy()
+    evaluate_fixed_probes(model, policy, manifest, environment, options, tmp_path, 20, 0, 1, time.time()-1)
+    attempt = next((tmp_path/"probes/traces/round_000020").iterdir())
+    report = json.loads((attempt/"results.json").read_text())
+    assert len(report["results"]) == len(manifest["cases"])
+    assert all(r["complete"] and r["stop_reason"] in ("expansion_budget", "node_budget", "sampled_frontier_exhausted")
+               for r in report["results"])
+    assert any(r["calls"] == cfg["search"]["expansions"] for r in report["results"])
+    for path in attempt.glob("*.jsonl.gz"):
+        with gzip.open(path, "rt") as handle:
+            events = [json.loads(line) for line in handle]
+        assert next(e for e in events if e["event"] == "search_start")["deadline"] is None
+        assert events[-1]["event"] == "search_end"
+    assert policy.begins == policy.ends == 1
+    with pytest.raises(ValueError, match="budget-only"):
+        evaluate_fixed_probes(model, policy, manifest, environment, {**options,"per_root_seconds":1},
+                              tmp_path, 20, 0, 1, time.time()+1)
+
+
 def test_anytime_global_scores_include_partial_searches_without_calling_them_complete():
     manifest = {"cases": [{"id": "complete"}, {"id": "partial"}]}
     records = [dict(id=name, cohort="ood", dimension=3, target_size=4, initial_size=2,

@@ -1,5 +1,9 @@
 # Gemma4 equiangular-line SFT and online RL
 
+For the published strict-jammed checkpoints and a portable evaluation command,
+start with [RELEASE.md](RELEASE.md). It pins the Hugging Face data/model revisions,
+reconstructs the required SFT reference and runs the original fixed OOD cases.
+
 ## Exact sign repair training
 
 `llmcosolver.equiangular_repair` builds complete, replay-verified teacher paths.

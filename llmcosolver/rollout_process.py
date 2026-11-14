@@ -21,7 +21,7 @@ def file_digest(path):
     return result.hexdigest()
 
 
-def _worker(connection, cfg, model_path, directory, device, parent):
+def _worker(connection, cfg, model_path, directory, device, parent, port):
     import ctypes
 
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)
@@ -33,7 +33,7 @@ def _worker(connection, cfg, model_path, directory, device, parent):
             "RANK", "LOCAL_RANK", "WORLD_SIZE", "LOCAL_WORLD_SIZE", "MASTER_ADDR", "MASTER_PORT",
             "GROUP_RANK", "GROUP_WORLD_SIZE", "ROLE_RANK", "ROLE_WORLD_SIZE", "ROLE_NAME"}:
             os.environ.pop(key, None)
-    os.environ.update(VLLM_ENABLE_V1_MULTIPROCESSING="0", VLLM_PORT=str(cfg["master_port"]+100+int(device)),
+    os.environ.update(VLLM_ENABLE_V1_MULTIPROCESSING="0", VLLM_PORT=str(port),
                       VLLM_LOGGING_LEVEL="WARNING")
     directory = Path(directory)
     for key, name in (("TRITON_CACHE_DIR", "triton"), ("VLLM_CACHE_ROOT", "vllm"),
@@ -130,7 +130,7 @@ class SubprocessVllmPolicy:
         context = mp.get_context("spawn")
         self.connection, child = context.Pipe()
         self.process = context.Process(target=_worker,
-            args=(child, cfg, str(model_path), str(self.directory), device, os.getpid()))
+            args=(child, cfg, str(model_path), str(self.directory), device, os.getpid(), cfg["master_port"]+100+local_rank))
         self.process.start()
         child.close()
         self.placement = self._receive(timeout=1800)

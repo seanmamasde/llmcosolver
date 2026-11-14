@@ -102,14 +102,25 @@ def main():
                                         "--format=csv,noheader,nounits"], text=True)
         if len(free.split()) != cfg["gpus_per_node"] or min(map(int, free.split())) < 90*1024:
             raise RuntimeError("allocated GPUs are not sufficiently idle")
-        command = ["srun", "--overlap", f"--jobid={node['jobid']}", "-N1", "-n1", f"-c{cfg['cpus_per_node']}",
-                   "--cpu-bind=none", "--kill-on-bad-exit=1", cfg["host_python"], str(Path(__file__).resolve()),
-                   "--config", str(args.config.resolve()), "--node-rank", str(args.node_rank), "--step", *extra]
+        command = [cfg["host_python"], str(Path(__file__).resolve()), "--config", str(args.config.resolve()),
+                   "--node-rank", str(args.node_rank), "--step", *extra]
+        child_env = os.environ.copy()
+        if node.get("launch", "srun") == "extern":
+            # require_owner already checked the adopted allocation and all device cgroups.
+            uuids = subprocess.check_output(["nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader"], text=True).split()
+            if len(uuids) != cfg["gpus_per_node"]:
+                raise RuntimeError("extern allocation GPU count differs")
+            child_env["CUDA_VISIBLE_DEVICES"] = ",".join(uuids)
+        elif node.get("launch", "srun") == "srun":
+            command = ["srun", "--overlap", f"--jobid={node['jobid']}", "-N1", "-n1", f"-c{cfg['cpus_per_node']}",
+                       "--cpu-bind=none", "--kill-on-bad-exit=1", *command]
+        else:
+            raise ValueError("unknown allocation launch method")
         logger = logging.getLogger(suffix)
         logger.setLevel(logging.INFO)
         handler = RotatingFileHandler(out / f"launcher_{suffix}.log", maxBytes=8*2**20, backupCount=2)
         logger.addHandler(handler)
-        child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        child = subprocess.Popen(command, env=child_env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, preexec_fn=partial(parent_death_signal, os.getpid()))
 
         def drain():
@@ -124,7 +135,7 @@ def main():
             while child.poll() is None:
                 state.update(status="running", updated_at=time.time(), stop_requested=stopped)
                 atomic_json(out / f"owner_{suffix}.json", state)
-                failures = [p.name for p in out.glob("failure_*.json") if p.stat().st_mtime >= started]
+                failures = [p.name for p in out.glob("failure_*.json")]
                 if failures:
                     state["peer_failures"] = failures
                     state.update(status="terminating", updated_at=time.time())
@@ -150,6 +161,8 @@ def main():
                 if state["status"] == "failed":
                     atomic_json(out / f"failure_{suffix}.json", state)
                 handler.close()
+        if child.returncode:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

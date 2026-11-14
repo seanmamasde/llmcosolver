@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 
 from .api import Proposal, SearchConfig
 from .policies import action_candidates
+from .repair_planning import observe, set_context
 
 SEARCH_SEMANTICS = "call_bounded_focus_matched_returns_v2"
 LEGACY_SEARCH_SEMANTICS = "turn_focus_final_credit_v1"
@@ -42,6 +43,10 @@ class Node:
     training_credit: float | None = None
     comparison_calls: int | None = None
     advantage_ready: bool = False
+    planning: dict = field(default_factory=dict)
+    geometry_history: dict = field(default_factory=dict, repr=False)
+    geometry: bytes | None = field(default=None, repr=False)
+    repair_allocated: bool = False
 
 
 def matched_returns(children):
@@ -95,6 +100,8 @@ class SearchResult:
     stop_reason: str
     raw_proposals: int
     duplicate_proposals: int
+    best_by_calls: dict = field(default_factory=dict)
+    planning_stats: dict = field(default_factory=dict)
 
     @property
     def solution(self):
@@ -111,6 +118,8 @@ class SearchResult:
             "stop_reason": self.stop_reason,
             "raw_proposals": self.raw_proposals,
             "duplicate_proposals": self.duplicate_proposals,
+            "best_size_by_calls": self.best_by_calls,
+            "planning_stats": self.planning_stats,
             "search_semantics": SEARCH_SEMANTICS,
             "solution": self.solution,
             "search_scope": info.get(
@@ -161,11 +170,25 @@ class TreeSearch:
         horizon = initial.state.remaining
         seed_size = initial.info()["best_objective"]
         root = Node(initial, terminal=initial.state.terminated or not horizon, return_history=[(0, 0.0)])
+        if cfg.repair_planning:
+            root.planning, root.geometry_history, root.geometry = observe(initial,{})
+            if not root.planning:
+                raise ValueError("repair planning requires environment planning information")
         nodes = [root]
         cache = {initial.key(): root}
         focus = None
         focus_until = 0
         focus_call_limit = 0
+        incumbent = seed_size
+        best_by_calls = {"0":seed_size}
+        jam_actions = Counter()
+        visited_jams = set()
+        incumbent_jam_actions = Counter()
+        incumbent_jams = set()
+        return_edges = 0
+        completion_focus = False
+        jammed_seen = {root.geometry} if cfg.repair_planning else set()
+        repair_frontier = []
         calls = raw_count = duplicates = 0
         stop = "expansion_budget"
         node_ids = {root: 0}
@@ -178,6 +201,23 @@ class TreeSearch:
         def used(node):
             # Turns spent, not tree depth: some environments make sub-decisions free.
             return horizon - node.env.state.remaining
+
+        def promising(node):
+            bound = node.planning.get("completion_lower_bound")
+            return (bound is not None and bound > incumbent and not node.planning.get("no_progress_return")
+                    and bound-node.planning["current_size"] <= node.env.state.remaining)
+
+        def repair_choice():
+            candidates = [n for n in nodes if not n.attempts and not n.terminal and not n.exhausted and promising(n)]
+            if candidates:
+                return max(candidates,key=lambda n:(n.planning["completion_lower_bound"],n.credit,n.sample_count))
+            for candidate in repair_frontier:
+                if not candidate.repair_allocated and not candidate.exhausted:
+                    candidate.repair_allocated = True
+                    chosen = visit(candidate)
+                    if chosen is not None:
+                        return chosen
+            return visit(root)
 
         def resample(node):
             if not getattr(node.env, "action_exhaustive", True):
@@ -258,29 +298,47 @@ class TreeSearch:
             previous_focus = node_ids.get(focus)
             selection = []
             focus = None
+            if (cfg.repair_planning and node is not None and not node.terminal and promising(node)
+                    and (calls >= focus_call_limit or used(node) >= focus_until)):
+                focus_until = min(horizon,used(node)+cfg.lookahead)
+                focus_call_limit = min(cfg.expansions,calls+cfg.lookahead)
+                completion_focus = True
+                if trace is not None:
+                    selection.append(dict(node=node_ids[node],order="certified_completion_continuation"))
             if (
                 node is None
                 or node.terminal
                 or node.canonical is not None
                 or used(node) >= focus_until
                 or calls >= focus_call_limit
+                or cfg.repair_planning and completion_focus and not promising(node)
             ):
                 # Keep deep partial constructions, but switch to another frontier at the call cap.
-                alternatives = [c for c in nodes if c is not node and not c.attempts
-                                and not c.terminal and c.canonical is None and not c.exhausted]
+                alternatives = ([] if cfg.frontier_from_root else
+                                [c for c in nodes if c is not node and not c.attempts
+                                 and not c.terminal and c.canonical is None and not c.exhausted])
                 switched = previous_focus is not None and alternatives
-                node = (max(alternatives, key=lambda c: (c.credit, c.env.info()["objective"],
-                                                       c.depth, c.sample_count if cfg.policy_prior else 0))
-                        if switched else visit(root))
+                if cfg.repair_planning:
+                    node = repair_choice()
+                else:
+                    node = (max(alternatives, key=lambda c: (c.credit, c.env.info()["objective"],
+                                                            c.depth, c.sample_count if cfg.policy_prior else 0))
+                            if switched else visit(root))
                 if node is None:
                     stop = "sampled_frontier_exhausted"
                     break
                 focus_until = min(horizon, used(node) + cfg.lookahead)
                 focus_call_limit = calls + cfg.lookahead
+                completion_focus = cfg.repair_planning and promising(node)
                 if trace is not None and switched:
                     selection.append(dict(frontier=[node_ids[c] for c in alternatives], chosen=node_ids[node],
                                           order="credit,objective,depth,sample_count"))
             proposal_seed = rng.randrange(2**31)
+            if cfg.repair_planning:
+                context = set_context(node.env,node.planning,remaining=cfg.expansions-calls,
+                    budget_kind="search_expansions",attempt=node.attempts,incumbent=incumbent)
+                if trace is not None:
+                    trace("planning_context",node=node_ids[node],context=context)
             if trace is not None:
                 trace("selection", call=calls, node=node_ids[node], previous_focus=previous_focus,
                       focus_until=focus_until, focus_call_limit=focus_call_limit,
@@ -293,6 +351,17 @@ class TreeSearch:
             if trace is not None:
                 trace("proposals", call=calls, node=node_ids[node], proposals=raw)
             raw_count += len(raw)
+            if (cfg.repair_planning and node.planning.get("jammed") and not node.planning.get("proven_optimum")
+                    and not node.planning.get("no_progress_return") and node.geometry!=root.geometry):
+                visited_jams.add(node.geometry)
+                at_incumbent=node.planning["current_size"]>=incumbent
+                if at_incumbent:incumbent_jams.add(node.geometry)
+                for sample in raw:
+                    action=node.env.parse_action(sample.text)
+                    kind=(node.env.action_dict(action)["action"] if action is not None and action==sample.action
+                          and node.env.is_legal(action) else "INVALID")
+                    jam_actions[str(kind)]+=1
+                    if at_incumbent:incumbent_jam_actions[str(kind)]+=1
             seen = {
                 c.proposal.action
                 if c.proposal.action is not None
@@ -390,6 +459,7 @@ class TreeSearch:
                     sample_count=counts[sample.action if sample.action is not None else sample.text],
                 )
                 gain = max(0, info["objective"] - seed_size)
+                incumbent = max(incumbent,info["best_objective"])
                 child.own = (
                     cfg.invalid_reward
                     if invalid
@@ -402,7 +472,16 @@ class TreeSearch:
                 )
                 child.prefix = max(node.prefix, child.own)
                 child.return_history = [(0, child.own)]
-                if not child.terminal:
+                if cfg.repair_planning:
+                    child.planning, child.geometry_history, child.geometry = observe(child_env,node.geometry_history)
+                    return_edges+=int(not child.terminal and child.planning.get("no_progress_return",False))
+                    geometry = child.geometry
+                    if (not child.terminal and child.planning.get("jammed") and not child.planning.get("proven_optimum")
+                            and geometry not in jammed_seen):
+                        jammed_seen.add(geometry)
+                        repair_frontier.append(child)
+                # Global inference budget and path history affect the new prompt, so its nodes do not alias.
+                if not child.terminal and not cfg.repair_planning:
                     key = child_env.key()
                     if key in cache:
                         child.canonical = cache[key]
@@ -416,6 +495,8 @@ class TreeSearch:
                     trace("transition", call=calls, parent=node_ids[node], child=node_ids[child],
                           action=sample.action, reward=reward, terminated=terminated, truncated=truncated, info=info)
             calls += 1
+            if calls & (calls-1) == 0:
+                best_by_calls[str(calls)] = incumbent
             node.attempts += 1
             backup()
             observed_return = max((c.own for c in new), default=node.own)
@@ -428,8 +509,17 @@ class TreeSearch:
                 current = current.parent
             viable = [c for c in new if not c.terminal and c.canonical is None]
             if viable:
-                focus = max(viable, key=lambda c: (c.credit, c.env.info()["objective"],
-                                                    c.sample_count if cfg.policy_prior else 0))
+                if cfg.repair_planning:
+                    focus = max(viable,key=lambda c:(promising(c), not c.planning["no_progress_return"], c.credit,
+                        c.planning["completion_lower_bound"] if promising(c) else 0,
+                        c.sample_count if cfg.policy_prior else 0))
+                    completion_focus = completion_focus or promising(focus)
+                else:
+                    focus = max(viable, key=lambda c: (c.credit, c.env.info()["objective"],
+                                                         c.sample_count if cfg.policy_prior else 0))
+            elif (cfg.repair_planning and node.planning.get("jammed") and not node.planning.get("proven_optimum")
+                    and not node.planning.get("no_progress_return") and resample(node)):
+                focus = node
             if trace is not None:
                 trace.snapshot(nodes)
                 trace("expansion_end", call=calls-1, node=node_ids[node],
@@ -440,7 +530,11 @@ class TreeSearch:
             (n for n in nodes if not n.invalid),
             key=lambda n: (n.env.info()["best_objective"], -n.depth),
         )
-        result = SearchResult(root, best, nodes, calls, stop, raw_count, duplicates)
+        best_by_calls[str(calls)] = incumbent
+        planning_stats=(dict(non_root_jam_geometries=len(visited_jams),non_root_jam_actions=dict(jam_actions),
+                             incumbent_jam_geometries=len(incumbent_jams),incumbent_jam_actions=dict(incumbent_jam_actions),
+                             no_progress_return_edges=return_edges) if cfg.repair_planning else {})
+        result = SearchResult(root, best, nodes, calls, stop, raw_count, duplicates,best_by_calls,planning_stats)
         if trace is not None:
             trace.snapshot(nodes)
             trace("search_end", best=node_ids[best], summary=result.summary())
