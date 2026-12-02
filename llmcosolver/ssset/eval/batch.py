@@ -47,8 +47,11 @@ def run_batch(
     trace=None,
     snapshot_dir=None,
     snapshot_interval=120,
+    startup_snapshot=False,
     max_model_len=None,
     require_all_remove_candidates=False,
+    on_target=None,
+    stop_requested=None,
 ):
     from vllm import SamplingParams
 
@@ -73,6 +76,27 @@ def run_batch(
     last_snapshot = time.monotonic()
     creation_ids = [{} for _ in sessions]
     registered = [0 for _ in sessions]
+    observed = [0 for _ in sessions]
+    interrupted = set()
+
+    def report_targets():
+        if on_target is None:
+            return
+        for i, session in enumerate(sessions):
+            nodes = session.runtime.all_nodes
+            for node in nodes[observed[i]:]:
+                if not (node.invalid or node.noop):
+                    values = node.state.solver.current
+                    if len(values) >= tasks[i][0]["optimal"]:
+                        on_target(i, values)
+            observed[i] = len(nodes)
+
+    def interrupt(reason):
+        for i, session in enumerate(sessions):
+            if not session.finished:
+                interrupted.add(i)
+                session.runtime.stop_reason = reason
+                session._finish()
 
     def register_nodes(i):
         nodes = sessions[i].runtime.all_nodes
@@ -136,19 +160,24 @@ def run_batch(
                 "all_remove_candidates_required": require_all_remove_candidates,
             }
         )
-        snapshot()
+    snapshot()
     while True:
+        report_targets()
+        if stop_requested is not None and stop_requested():
+            interrupt("shared_stop")
+            break
         if deadline_epoch is not None and time.time() >= deadline_epoch:
-            for session in sessions:
-                if not session.finished:
-                    session.runtime.stop_reason = "walltime_budget"
-                    session._finish()
+            interrupt("walltime_budget")
             break
         pending = [
             (i, request)
             for i, session in enumerate(sessions)
             if (request := session.next_request()) is not None
         ]
+        report_targets()
+        if stop_requested is not None and stop_requested():
+            interrupt("shared_stop")
+            break
         if not pending:
             break
         prompts = [
@@ -266,7 +295,7 @@ def run_batch(
         wave += 1
         if (
             snapshot_dir is not None
-            and time.monotonic() - last_snapshot >= snapshot_interval
+            and ((startup_snapshot and wave in (4, 32)) or time.monotonic() - last_snapshot >= snapshot_interval)
         ):
             snapshot()
             last_snapshot = time.monotonic()
@@ -288,6 +317,8 @@ def run_batch(
                 "tree": metric,
             }
         )
+        if on_target is not None or stop_requested is not None:
+            rows[-1]["interrupted"] = i in interrupted
         if capture:
             rows[-1]["best_sets"] = [
                 list(values)
@@ -304,8 +335,8 @@ def run_batch(
                 dump_session(i) if trace is not None else tree_full_dump(session.root)
             )
             assert len(rows[-1]["full_tree"]["nodes"]) == metric["total_nodes"]
+    snapshot()
     if trace is not None:
-        snapshot()
         record(
             {
                 "event": "batch_end",

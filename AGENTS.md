@@ -13,3 +13,6 @@
 - Use tiny CPU models and exact geometric fixtures for tests.
 - Write documentation and code in English with ASCII quotes and dashes.
 - Keep protocol-specific compatibility code separate from the generic API.
+- Primary witnesses enter through extremal.load_witnesses. Build explicit episodes
+  and teachers rather than treating final certificates as on-policy trajectories.
+- Record mathematical search scope, angle configuration and size cutoffs explicitly.

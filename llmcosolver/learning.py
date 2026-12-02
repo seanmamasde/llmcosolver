@@ -75,7 +75,7 @@ def examples_from_tree(result, tokenizer=None):
         sample = node.proposal
         if sample is None:
             continue
-        if sample.origin == "policy" and sample.token_ids and sample.old_logprobs:
+        if sample.origin == "policy" and node.advantage_ready and sample.token_ids and sample.old_logprobs:
             examples.append(
                 Example(
                     sample.prompt_ids,
@@ -133,11 +133,12 @@ def _distributed():
 
 
 def update(
-    model, optimizer, examples, config=LossConfig(), *, reference_model=None, pad_id=0
+    model, optimizer, examples, config=LossConfig(), *, reference_model=None, pad_id=0, train_mode=False,
+    trace=None
 ):
     import torch
 
-    params = [p for p in model.parameters() if p.requires_grad]
+    params = [p for _, p in sorted(model.named_parameters()) if p.requires_grad]
     if not params or any(p.dtype != torch.float32 for p in params):
         raise ValueError(
             "trainable parameters/Adam moments must be FP32; freeze base weights and cast adapters"
@@ -160,6 +161,8 @@ def update(
         dist.all_reduce(counts)
     if not counts.sum():
         return {"optimizer_steps": 0, "policy_tokens": 0, "imitation_tokens": 0}
+    if train_mode and counts[0]:
+        raise ValueError("train-mode updates are supervised-only; PPO needs deterministic eval mode")
     if config.kl and counts[0]:
         if reference_model is model:
             raise ValueError("reference must be separate and frozen")
@@ -171,9 +174,9 @@ def update(
             getattr(model, "disable_adapter", None)
         ):
             raise ValueError("KL requires a frozen reference or PEFT disable_adapter")
-    model.eval()  # Gradients remain enabled; dropout cannot distort PPO ratios.
+    model.train() if train_mode else model.eval()  # SFT can use activation checkpointing.
     optimizer.zero_grad(set_to_none=True)
-    totals = torch.zeros(3, device=device, dtype=torch.float64)
+    totals = torch.zeros(6, device=device, dtype=torch.float64)
     for start in range(0, len(examples), config.microbatch):
         batch = examples[start : start + config.microbatch]
         new = action_logprobs(model, batch, pad_id)
@@ -205,6 +208,7 @@ def update(
         pg = -surrogate[policy_mask].sum() / counts[0].clamp_min(1)
         il = -(new[il_mask] * weights[il_mask]).sum() / counts[1].clamp_min(1)
         kl = new.sum() * 0
+        reference = None
         if config.kl and policy_mask.any():
             if reference_model is not None:
                 reference_model.eval()
@@ -221,8 +225,23 @@ def update(
             delta = reference.to(new.device) - new
             kl = (delta.exp() - delta - 1)[policy_mask].sum() / counts[0].clamp_min(1)
         loss = pg + config.kl * kl + config.imitation * il
+        if trace is not None:
+            trace("loss_batch", start=start, examples=batch, new_logprobs=new.detach().cpu().tolist(),
+                  reference_logprobs=reference.detach().cpu().tolist() if reference is not None else None,
+                  ratio=ratio.detach().cpu().tolist(), advantages=advantages.cpu().tolist(),
+                  imitation_weights=weights.cpu().tolist(),
+                  global_policy_tokens=int(counts[0]), global_imitation_tokens=int(counts[1]),
+                  policy_loss=float(pg.detach()), imitation_loss=float(il.detach()), kl=float(kl.detach()))
         loss.backward()
-        totals += torch.stack((pg.detach(), il.detach(), kl.detach())).double()
+        with torch.no_grad():
+            denominator = counts[0].clamp_min(1)
+            log_ratio = (new-old)[policy_mask]
+            approximate_kl = (log_ratio.exp()-log_ratio-1).sum()/denominator
+            clipped = ((ratio[policy_mask] < 1-config.clip_low) |
+                       (ratio[policy_mask] > 1+config.clip_high)).sum()/denominator
+            ratio_mean = ratio[policy_mask].sum()/denominator
+            totals += torch.stack((pg.detach(), il.detach(), kl.detach(), approximate_kl,
+                                   clipped, ratio_mean)).double()
     if dist:
         present = torch.tensor(
             [p.grad is not None for p in params], device=device, dtype=torch.int32
@@ -238,10 +257,23 @@ def update(
                     None  # Adam momentum/decay must skip globally unused parameters.
                 )
         dist.all_reduce(totals)
+    if trace is not None:
+        trace("gradients", parameters=[dict(name=name, norm=float(p.grad.float().norm()),
+              max_abs=float(p.grad.abs().max())) for name,p in model.named_parameters() if p.grad is not None])
     norm = torch.nn.utils.clip_grad_norm_(
         params, config.max_grad_norm, error_if_nonfinite=True
     )
+    before_step = [p.detach().clone() for p in params] if trace is not None else None
     optimizer.step()
+    if trace is not None:
+        with torch.no_grad():
+            changes = [p-old for p,old in zip(params,before_step,strict=True)]
+            change_norm = torch.stack([delta.square().sum() for delta in changes]).sum().sqrt()
+            gradient_dot_change = torch.stack([(p.grad*delta).sum() for p,delta in zip(params,changes,strict=True)
+                                              if p.grad is not None]).sum()
+        trace("optimizer_step", preclip_norm=float(norm), max_grad_norm=config.max_grad_norm,
+              parameter_change_norm=float(change_norm), clipped_gradient_dot_change=float(gradient_dot_change),
+              adam_steps=sorted({int(s["step"]) for s in optimizer.state.values() if "step" in s}))
     return {
         "optimizer_steps": 1,
         "policy_tokens": int(counts[0]),
@@ -250,4 +282,7 @@ def update(
         "imitation_loss": float(totals[1]),
         "kl": float(totals[2]),
         "gradient_norm": float(norm),
+        "behavior_approx_kl": float(totals[3]),
+        "clip_fraction": float(totals[4]),
+        "ratio_mean": float(totals[5]),
     }

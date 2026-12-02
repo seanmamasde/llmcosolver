@@ -1,21 +1,20 @@
 # Offline training datasets
 
-The published data lives in
+The published data requires approval at
 [seanmamasde/extremal](https://huggingface.co/datasets/seanmamasde/extremal).
 `generate_data.py` is this example's CPU generation entry point; the reusable
 implementation is `llmcosolver.ssset.data.training`.
 
 ## Download or regenerate
 
-From `examples/gemma4_ssset`, install the sibling packages and the CPU data extra:
+From `examples/gemma4_ssset`, install the sibling packages and the CPU data extra.
+Point `DATA` to the extracted `training-data` directory:
 
 ```bash
 python -m pip install -e ../../../extremal -e ../.. -e '.[data]'
-git xet install
-git clone git@hf.co:datasets/seanmamasde/extremal data/hf
 python generate_data.py \
-  --witnesses data/hf/salem_spencer.parquet \
-  --exclusions data/hf/gemma4_ssset/repair_exclusions.parquet \
+  --witnesses "$DATA/salem_spencer.parquet" \
+  --exclusions "$DATA/gemma4_ssset/repair_exclusions.parquet" \
   --out data/generated --workers 4
 ```
 

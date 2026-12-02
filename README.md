@@ -2,9 +2,18 @@
 
 **Budgeted LLM tree search and action-token learning over `extremal` environments.**
 
-Problem mathematics belongs in the sibling [`extremal`](../extremal) package.
+Problem mathematics belongs in the companion [`extremal`](https://github.com/seanmamasde/extremal) package.
 This package supplies search, policy adapters, and learning. Models and datasets
 stay outside Git.
+
+Extract the matching training archive outside both checkouts. Set
+`EXTREMAL_DATA_DIR` to its top-level `training-data` directory; its three primary
+Parquet tables can then be read with `extremal.load_witnesses`. See
+[datasets](docs/datasets.md) for the split and replay conventions.
+
+For the common primary-witness workflow, see [witness-driven training](docs/witness_training.md).
+`llmcosolver train --problem NAME --config CONFIG --inspect` checks the selected
+data, grammar and budgets before loading a model.
 
 ## Install and run on CPU
 
@@ -85,6 +94,9 @@ The generic API uses stable pool IDs, complete environment keys and sequential
 per-tree policy requests. The separate `llmcosolver.ssset` profile preserves the
 menu-index `budget-best-v1` protocol, batched vLLM requests, SFT/RL losses and
 LoRA/Adam checkpoint format. See [docs/ssset.md](docs/ssset.md).
+
+The [Gemma4 experiment example](examples/gemma4_ssset/README.md) provides SFT,
+RL, and evaluation commands with local model/data/checkpoint paths.
 
 ## Local neural policies and training
 

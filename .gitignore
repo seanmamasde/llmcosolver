@@ -13,3 +13,11 @@ datasets/
 *.jsonl
 *.safetensors
 *.pt
+*.jsonl.gz
+*.npz
+*.sqlite*
+artifacts/
+logs/
+preprint/
+research_artifacts/
+*.tar.gz

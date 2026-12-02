@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .api import SearchConfig
 from .learning import LossConfig, examples_from_tree, update
-from .search import search
+from .search import LEGACY_SEARCH_SEMANTICS, SEARCH_SEMANTICS, search
 
 
 def adapter_signature(model):
@@ -34,6 +34,8 @@ class TrainConfig:
     expert_coefficient: float = 1.0
     max_policy_examples: int = 256
     seed: int = 17
+    expert_train_mode: bool = False
+    informative_only: bool = False
 
     def __post_init__(self):
         if (
@@ -67,6 +69,9 @@ class Trainer:
             )
         self.reference_id = reference_id
         self.data_state = {}
+        self.evaluation_state = {}
+        self.pending_probe = None
+        self.search_migrations = []
         self.search_config, self.loss_config, self.config = (
             search_config,
             loss_config,
@@ -77,15 +82,25 @@ class Trainer:
 
         dist = _distributed()
         if dist:
-            for p in model.parameters():
+            # Some HF models register rotary buffers by iterating a Python set.
+            # Hash-randomized registration order must never determine NCCL order.
+            parameters = sorted(model.named_parameters())
+            buffers = sorted(model.named_buffers())
+            signature = [(name, tuple(value.shape), str(value.dtype)) for name, value in parameters+buffers]
+            signatures = [None]*dist.get_world_size()
+            dist.all_gather_object(signatures, signature)
+            if any(value != signature for value in signatures):
+                raise ValueError("distributed model parameter/buffer signatures differ")
+            for _, p in parameters:
                 dist.broadcast(p.data, src=0)
-            for b in model.buffers():
+            for _, b in buffers:
                 dist.broadcast(b, src=0)
             if reference_model is not None:
-                for p in reference_model.parameters():
+                for _, p in sorted(reference_model.named_parameters()):
                     dist.broadcast(p.data, src=0)
+            dist.barrier()
 
-    def step(self, environments, *, experts=()):
+    def step(self, environments, *, experts=(), deadline=None, on_result=None):
         import random
 
         external = getattr(self.policy, "external", False)
@@ -108,6 +123,7 @@ class Trainer:
                         self.policy,
                         self.search_config,
                         seed=self.config.seed + 100003 * self.round + i,
+                        deadline=deadline,
                     )
                     for i, env in enumerate(environments)
                 ]
@@ -117,11 +133,16 @@ class Trainer:
         finally:
             if external and callable(getattr(self.policy, "end_rollout", None)):
                 self.policy.end_rollout()
+        if on_result is not None:
+            for result in results:
+                on_result(result)
         samples = [
             sample
             for result in results
             for sample in examples_from_tree(result, self.tokenizer)
         ]
+        if self.config.informative_only:
+            samples = [x for x in samples if x.imitation_weight or abs(x.advantage) > 1e-8]
         if len(samples) > self.config.max_policy_examples:
             samples = random.Random(self.config.seed + self.round).sample(
                 samples, self.config.max_policy_examples
@@ -150,12 +171,18 @@ class Trainer:
                         imitation=self.config.expert_coefficient,
                     ),
                     pad_id=pad,
+                    train_mode=self.config.expert_train_mode,
                 )
             )
         return {
             "round": self.round,
             "search": [r.summary() for r in results],
             "updates": updates,
+            "samples": {
+                "policy_examples": sum(not x.imitation_weight for x in samples),
+                "nonzero_advantages": sum(not x.imitation_weight and abs(x.advantage) > 1e-8 for x in samples),
+                "synthetic_examples": sum(bool(x.imitation_weight) for x in samples),
+            },
         }
 
     def save(self, path):
@@ -182,6 +209,8 @@ class Trainer:
                 "trainable_state": trainable,
                 "optimizer": self.optimizer.state_dict(),
                 "search_config": asdict(self.search_config),
+                "search_semantics": SEARCH_SEMANTICS,
+                "search_migrations": self.search_migrations,
                 "loss_config": asdict(self.loss_config),
                 "train_config": asdict(self.config),
                 "base_model": getattr(
@@ -190,6 +219,8 @@ class Trainer:
                 "adapter_config": adapter_signature(self.model),
                 "reference_id": self.reference_id,
                 "data_state": self.data_state,
+                "evaluation_state": self.evaluation_state,
+                "pending_probe": self.pending_probe,
                 "format": "llmcosolver.resume.v1",
             },
             temporary,
@@ -198,12 +229,21 @@ class Trainer:
         if dist:
             dist.barrier()
 
-    def load(self, path):
+    def load(self, path, *, migrate_search_from=None):
         import torch
 
         state = torch.load(path, map_location="cpu", weights_only=True)
         if state["format"] != "llmcosolver.resume.v1":
             raise ValueError("unsupported checkpoint")
+        previous_search = state.get("search_semantics", LEGACY_SEARCH_SEMANTICS)
+        migrating = previous_search != SEARCH_SEMANTICS
+        if migrating and not (previous_search == migrate_search_from == LEGACY_SEARCH_SEMANTICS):
+            raise ValueError("search semantics changed; an explicit migration is required")
+        state["train_config"].setdefault("expert_train_mode", False)
+        state["train_config"].setdefault("informative_only", False)
+        state["search_config"].setdefault("policy_prior", False)
+        state["search_config"].setdefault("frontier_from_root", False)
+        state["search_config"].setdefault("repair_planning", False)
         for key, config in (
             ("search_config", self.search_config),
             ("loss_config", self.loss_config),
@@ -228,3 +268,11 @@ class Trainer:
         self.optimizer.load_state_dict(state["optimizer"])
         self.round = state["round"]
         self.data_state = state["data_state"]
+        self.evaluation_state = state.get("evaluation_state", {})
+        self.pending_probe = state.get("pending_probe")
+        self.search_migrations = state.get("search_migrations", [])
+        if migrating:
+            self.search_migrations.append(dict(from_semantics=previous_search, to_semantics=SEARCH_SEMANTICS,
+                                               at_round=self.round))
+            if self.evaluation_state:
+                self.evaluation_state = {**self.evaluation_state, "search_semantics": SEARCH_SEMANTICS}

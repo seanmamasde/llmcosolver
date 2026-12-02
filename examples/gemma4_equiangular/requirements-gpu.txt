@@ -1,0 +1,4 @@
+-r ../gemma4_ssset/requirements-gpu.txt
+huggingface_hub==1.33.0
+pynauty==2.8.8.1
+gymnasium==1.2.3

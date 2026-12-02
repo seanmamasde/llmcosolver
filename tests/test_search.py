@@ -100,3 +100,36 @@ def test_terminal_root_never_requests_a_policy_call():
     env.step(0)
     result = search(env, RandomPolicy())
     assert result.calls == 0 and result.solution == [1]
+
+
+def test_sampling_frequency_guides_the_next_expansion():
+    class Policy:
+        def __init__(self, preferred):
+            self.preferred, self.selections = preferred, []
+
+        def propose(self, env, count, seed):
+            self.selections.append(env.state.selected)
+            actions = [0, 1] + [self.preferred]*(count-2)
+            return [Proposal(a, json.dumps(env.action_dict(a)), "policy") for a in actions]
+
+    env = make_env(n=5, horizon=8)
+    env.reset()
+    for preferred in (0, 1):
+        policy = Policy(preferred)
+        result = search(env, policy, SearchConfig(horizon=8, expansions=2, children=2,
+                        overgenerate=4, force_kinds=(), policy_prior=True))
+        assert policy.selections[1] == (preferred,)
+        chosen = next(c for c in result.root.children if c.proposal.action == preferred)
+        assert chosen.sample_count == 7
+
+
+def test_free_decision_transpositions_have_dependency_ordered_backup():
+    env = make_env("equiangular_lines", mode="sign", dimension=7, alpha="1/3", horizon=12)
+    env.reset()
+    result = search(env, RandomPolicy(), SearchConfig(horizon=12, lookahead=5, expansions=180,
+                    children=4, policy_prior=True, force_kinds=("ADD", "REMOVE")), seed=7)
+    for node in result.nodes:
+        if node.canonical:
+            assert node.continuation == node.canonical.continuation
+        else:
+            assert node.continuation == max([node.own, *[c.continuation for c in node.children]])
