@@ -240,6 +240,71 @@ def test_improved_search_archive_keeps_replayable_off_policy_path(tmp_path):
     assert len(list(tmp_path.glob("*.json"))) == 1
 
 
+def test_normal_model_cli_binds_exact_weights_prompt_and_response(tmp_path):
+    import gzip
+    from tokenizers import Tokenizer
+    from tokenizers.models import WordLevel
+    from transformers import PreTrainedTokenizerFast
+    from test_breakthrough_logging import cli
+    from llmcosolver.cli import environment_from_root
+    from llmcosolver.inspect_search_trace import inspect
+
+    _, base, adapter = tiny_adapter(tmp_path)
+    tokenizer = PreTrainedTokenizerFast(tokenizer_object=Tokenizer(WordLevel({"<unk>": 0, "<s>": 1, "</s>": 2},
+                                                                          unk_token="<unk>")),
+                                        unk_token="<unk>", bos_token="<s>", eos_token="</s>", pad_token="</s>")
+    tokenizer.chat_template = "{{ bos_token }}"
+    tokenizer.save_pretrained(base)
+    pointer = cli("--n", 3, "--model", base, "--adapter", adapter, "--expansions", 1, "--children", 1,
+                  "--new-tokens", 2, "--trace-dir", tmp_path / "trees")["trace"]
+    with gzip.open(pointer["path"], "rt") as handle:
+        header = json.loads(next(handle))
+    assert header["model"]["files_sha256"]["model.safetensors"] == file_digest(base / "model.safetensors")
+    assert header["adapter_sha256"] == file_digest(adapter / "adapter_model.safetensors")
+    verified = inspect(pointer["index"], environment_from_root)
+    assert verified["complete_trace"] and verified["verified_generations"] == verified["verified_prompts"] == 1
+
+
+def test_rolling_trainer_retains_both_runs_after_witness_deduplication(tmp_path):
+    import gzip
+    from test_learning import TinyLM
+    from llmcosolver import GreedyPolicy, SearchConfig, TrainConfig
+    from llmcosolver.equiangular_sign import environment
+    from llmcosolver.inspect_search_trace import inspect
+    from llmcosolver.online_rl import archive_search, rollout_trace
+
+    root = dict(parameters={"dimension": 2, "alpha": "1/2"}, solution={"alpha": "1/2", "seidel": []},
+                remaining=4, horizon=4, max_points=4)
+    env = environment(root)
+    metadata = dict(initial_size=0, source_size=3, source_geometry="simplex", root_mode="empty")
+    cfg = {"environment_factory": "llmcosolver.equiangular_sign:environment"}
+    model, policy = TinyLM(), GreedyPolicy()
+    policy.base_model_sha256 = "base-revision"
+    trainer = Trainer(model, torch.optim.AdamW(model.parameters()), policy,
+                      search_config=SearchConfig(horizon=4, children=3, expansions=5, force_kinds=()),
+                      train_config=TrainConfig(rl_updates=1, expert_updates=0))
+    archives = []
+    for step in (1, 2):
+        policy.adapter_sha256 = f"adapter-round-{step - 1}"
+        def capture(i, env):
+            return rollout_trace(tmp_path / "trees", policy, env, cfg=cfg, identity={"test": 1}, metadata=metadata,
+                                 sample_seed=19, index=i, step=step, rank=0, world=1, archives=archives)
+        trainer._trace_context = capture
+        results = []
+        summary = trainer.step([env], on_result=results.append)["search"][0]
+        archive_search(results[0], tmp_path, step, metadata, trace=archives[-1])
+        pointer = archives[-1]
+        with gzip.open(pointer["path"], "rt") as handle:
+            header, start = json.loads(next(handle)), json.loads(next(handle))
+        assert header["case"]["metadata"] == metadata and header["completed_round"] == step - 1
+        assert header["base_model_sha256"] == "base-revision" and header["adapter_sha256"] == policy.adapter_sha256
+        assert start["seed"] == 17 + 100003 * step and start["config"]["horizon"] == 4
+        assert inspect(pointer["index"], environment)["summary"] == summary
+    assert len({a["path"] for a in archives}) == 2 and all(Path(a["path"]).exists() for a in archives)
+    witness, = tmp_path.glob("*.json")
+    assert json.loads(witness.read_text())["trace"] == archives[0]
+
+
 def test_subprocess_trace_keeps_exact_prompt_and_untrimmed_response():
     from extremal import make_env
     from llmcosolver.search_trace import SearchTrace

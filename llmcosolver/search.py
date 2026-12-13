@@ -517,6 +517,8 @@ class TreeSearch:
                         c.planning["completion_lower_bound"] if promising(c) else 0,
                         c.sample_count if cfg.policy_prior else 0))
                     completion_focus = completion_focus or promising(focus)
+                elif cfg.follow_proposal_order:
+                    focus = viable[0]
                 else:
                     focus = max(viable, key=lambda c: (c.credit, c.env.info()["objective"],
                                                          c.sample_count if cfg.policy_prior else 0))

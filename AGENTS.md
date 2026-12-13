@@ -1,18 +1,24 @@
-# Research code guide
+# Agent runbook for LLMCoSolver
 
-- Problem feasibility, representations and bounds belong in `extremal`.
-- Keep the environment/policy API small; no problem-name branches in search or loss.
-- Keep synthetic/replay data out of PPO. Never invent behavior logprobs.
-- Preserve true action budgets, path-local visits, best-seen witnesses and
-  continuation-vs-prefix separation for transpositions.
-- Distributed losses normalize global action tokens once; gradients sum once.
-  Preserve globally-unused `grad=None`. Do not mix manual reduction with DDP.
-- Keep trainable adapters/Adam FP32. A model/reference/data change must be visible
-  across resume; model stopping tokens are part of the policy contract.
-- No weights, environments, datasets, caches or machine-specific job IDs in Git.
-- Use tiny CPU models and exact geometric fixtures for tests.
-- Write documentation and code in English with ASCII quotes and dashes.
-- Keep protocol-specific compatibility code separate from the generic API.
-- Primary witnesses enter through extremal.load_witnesses. Build explicit episodes
-  and teachers rather than treating final certificates as on-policy trajectories.
-- Record mathematical search scope, angle configuration and size cutoffs explicitly.
+## Set up and run inference
+
+1. Inspect the working tree and applicable nested instructions. Preserve user edits. Use sibling `extremal` and `llmcosolver` checkouts of the same revision pair. Record both commit IDs. From their parent, create a clean Python 3.12 environment and run `python -m pip install -e './extremal[data]' -e ./llmcosolver`. Set `export PYTHONPATH="$PWD/extremal:$PWD/llmcosolver${PYTHONPATH:+:$PYTHONPATH}"` there to avoid importing an empty namespace. Verify both import paths. Follow [the run commands](docs/inference.md) from that parent.
+2. Start with the CPU example for the requested task. Use an explicit seed, fresh output path and `--trace-dir` for retained evidence. Check the returned `summary.solution` with the matching `extremal` problem and recalculate `best_objective`. Stop on disagreement. Confirm runtime, memory and storage before expensive runs. Keep computation off shared login nodes.
+3. For Hub assets, confirm `hf auth whoami`, required approvals and exact revisions. Never display credentials. Download only the required files outside Git. Set `EXTREMAL_DATA_DIR` and verify a witness before model loading. The SSSet evaluation uses state-table menu IDs, BF16 SFT merge, then FP32 RL. The EQL evaluator uses sign actions, FP32 SFT adapter, then one RL checkpoint. Run its `verify` step first. Kissing uses a local base or a compatible separately supplied adapter. Do not interchange action protocols or imply the existence of a released kissing checkpoint.
+4. For multiple problems create separate directories, seeds, logs and budgets. Use `--horizon` for path turns, `--expansions` for search calls and `--children` for the requested branching factor. Check actual children and stop reason. A bounded menu or candidate pool can miss valid moves. Record the root, inventory, generation settings and any fixed exterior.
+
+## Add a problem and train
+
+- Put definitions, exact checks, references, data validation and environments in `extremal`. Follow its [agent guide](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/AGENTS.md) for primary sources, collection and split checks. Keep generic search and loss independent of problem names. Use a separate environment factory and teacher conversion for a new grammar.
+- Follow [the Sidon walkthrough](docs/new-problem.md). Run the verifier tests, then `python llmcosolver/examples/train_sidon.py --data data/sidon.jsonl --inspect`. Check that legal expert prefixes reproduce every witness and that held-out n = 20 stays outside training. Use `Trainer` directly for plugins. For built-ins run `llmcosolver train --problem NAME --config CONFIG --inspect` before loading a model.
+- Pin base, tokenizer, adapter, data hashes, grammar, seeds and budgets. Choose a fresh directory and start with a single round. Compare to a control under matched budgets. Log the train and held-out outcomes separately. Preserve existing checkpoint files. Resume only from trusted compatible state, with split and identity checks.
+- Never invent behavior log probabilities. Keep demonstrations and synthetic edges out of PPO. Preserve path-local visits and prefix credit separately from shared continuation values. Count charged actions and preserve the best witness at every depth. Keep trainable adapters and Adam moments FP32. Normalize distributed losses once over global action tokens, sum gradients once and leave globally unused gradients as `None`. Never combine manual reduction with DDP hooks. Keep all model stopping tokens.
+
+## Monitor and return results
+
+- Use `tail -n 1 runs/sidon-train/metrics.jsonl` or the matching training log. Check the round, policy examples, nonzero advantages, optimizer steps and action-token counts. Inspect `latest.pt` metadata only for a trusted run. `adapter/` is a separate inference export in the example. For generic searches inspect `summary`, `nodes`, `trace.index` and the recorded `stop_reason`. For EQL inspect `manifest.json`, `probes/` and `finished.json`. For SSSet check the returned set, n, size and `metrics`. Do not start a second run just because progress is quiet.
+- Replay recorded decisions with `python -m llmcosolver.inspect_search_trace INDEX --environment-factory llmcosolver.cli:environment_from_root` for standard roots. Use the original factory for custom ones. Distinguish stored replay from fresh model rescoring. Preserve complete evidence for a claimed improvement. Report the exact objective, starting value, restrictions, comparison source, runtime, verified files and unchecked items.
+
+## Contribute
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). Run relevant tests from the solver checkout, including `python -m pytest -q tests` and the [native build](solvers/README.md#setup) when affected. Use tiny CPU fixtures. Keep weights, environments, datasets, caches, generated results, local paths, scheduler IDs and research artifacts out of Git. Use English and ASCII quotes and dashes. Prepare a narrow code diff and a reproducible result bundle. Link the GitHub review to a separate Hub PR for approved data or adapters. Ask before publishing unless already authorized. Never merge or change access controls without explicit permission.

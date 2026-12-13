@@ -7,17 +7,15 @@ import json
 from pathlib import Path
 import random
 import shutil
+import tempfile
 import time
+from uuid import uuid4
 
 from .api import SearchConfig
 from .backends import ContextBudgetExceeded
 from .search import SEARCH_SEMANTICS, search
-from .search_trace import SearchTrace
+from .search_trace import capture_search, default_trace_directory, digest, private_directory, private_json
 from .supervised_sft import atomic_json
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def bind_probe_state(trainer, manifest, options, output, *, write=True):
@@ -106,19 +104,29 @@ def evaluation_context(model):
 
 
 def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, deadline=None, per_root_seconds=None,
-                     trace_directory=None, completed_round=None):
+                     trace_directory=None, completed_round=None, breakthrough_directory=None):
     """Return compact results, never Examples, teachers, or optimizer updates."""
     configs={c["cohort"]:SearchConfig(**manifest.get("search_by_cohort",{}).get(c["cohort"],manifest["search"]))
              for c in manifest["cases"]}
     records = []
     external = getattr(policy, "external", False)
+    factory = getattr(policy, "cfg", {}).get("environment_factory")
+    if factory is None and hasattr(make_env, "__name__"):
+        factory = f"{make_env.__module__}:{make_env.__name__}"
     with evaluation_context(model):
         try:
             if external:
                 policy.begin_rollout(model)
             if trace_directory is not None and rank == 0:
                 directory = Path(trace_directory)
-                directory.mkdir(parents=True, exist_ok=True)
+                private_directory(directory)
+                try:
+                    (directory / "source").mkdir(mode=0o700)
+                except FileExistsError:
+                    # A direct retry can reuse the same directory, including another writer's live attempt.
+                    directory = Path(tempfile.mkdtemp(prefix="attempt-", dir=directory))
+                    (directory / "source").mkdir(mode=0o700)
+                trace_directory = directory
                 export = getattr(policy, "export_path", None)
                 if export is not None:
                     shutil.copytree(export, directory / "adapter")
@@ -152,30 +160,21 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
                 env = make_env(case["root"])
                 start = time.monotonic()
                 before = dict(getattr(policy, "stats", {}))
-                trace = SearchTrace(case=case, rank=rank, world_size=world, completed_round=completed_round,
-                                    adapter_sha256=getattr(policy, "adapter_sha256", None)) if trace_directory else None
-                previous_trace = getattr(policy, "trace", None)
+                directory = trace_directory or breakthrough_directory or default_trace_directory()
                 try:
-                    cutoff = min(deadline or float("inf"), time.time()+per_root_seconds) if per_root_seconds else deadline
-                    if trace is not None:
-                        policy.trace = trace
-                    result = search(env, policy, config, seed=case["seed"], deadline=cutoff, trace=trace)
+                    with capture_search(directory, policy, case=case, rank=rank, world_size=world,
+                                        completed_round=completed_round, retain_all=trace_directory is not None,
+                                        filename=f"{case['id']}.jsonl.gz" if trace_directory else None,
+                                        environment_factory=factory, per_root_seconds=per_root_seconds,
+                                        probe_deadline=deadline, data_identity=manifest.get("data_identity")) as trace:
+                        cutoff = min(deadline or float("inf"), time.time()+per_root_seconds) if per_root_seconds else deadline
+                        try:
+                            result = search(env, policy, config, seed=case["seed"], deadline=cutoff, trace=trace)
+                        finally:
+                            search_seconds = time.monotonic()-start
                 except ContextBudgetExceeded:
-                    records.append({**row, "stop_reason": "context_budget", "seconds": time.monotonic()-start})
-                    if trace is not None:
-                        trace("error", type="ContextBudgetExceeded")
+                    records.append({**row, "stop_reason": "context_budget", "seconds": search_seconds, "trace": trace.archive})
                     continue
-                except BaseException as error:
-                    if trace is not None:
-                        trace("error", type=type(error).__name__, message=str(error))
-                    raise
-                finally:
-                    search_seconds = time.monotonic()-start
-                    if trace is not None:
-                        policy.trace = previous_trace
-                        archive = trace.save(Path(trace_directory) / f"{case['id']}.jsonl.gz")
-                        if records and records[-1]["id"] == case["id"]:
-                            records[-1]["trace"] = archive
                 summary = result.summary()
                 best = summary["best_objective"]
                 if best < case["initial_size"]:
@@ -197,7 +196,7 @@ def run_local_probes(model, policy, manifest, make_env, *, rank=0, world=1, dead
                     "seconds": search_seconds,
                     "best_size_by_calls":result.best_by_calls,
                     "planning_stats":result.planning_stats,
-                    **({"trace": archive} if trace is not None else {})})
+                    **({"trace": trace.archive} if trace.archive is not None else {})})
         finally:
             if external:
                 policy.end_rollout()
@@ -305,7 +304,7 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
         deadline = None
     else:
         deadline = min(cutoff, time.time()+options["max_seconds"])
-    attempt = time.time_ns()
+    attempt = f"{time.time_ns()}-{uuid4().hex}"
     if dist.is_initialized():
         value = [deadline if rank == 0 else None, attempt if rank == 0 else None]
         dist.broadcast_object_list(value, src=0)
@@ -314,7 +313,7 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
               if options.get("retain_traces") else None)
     local = run_local_probes(model, policy, manifest, make_env, rank=rank, world=world, deadline=deadline,
                             per_root_seconds=options.get("per_root_seconds"), trace_directory=traces,
-                            completed_round=completed_round)
+                            completed_round=completed_round, breakthrough_directory=Path(output) / "probes/breakthroughs")
     payload = dict(records=local, adapter_sha256=getattr(policy, "adapter_sha256", None), seconds=time.monotonic()-started)
     if traces is not None:
         atomic_json(traces/f"rank{rank}_results.json",payload)
@@ -336,8 +335,8 @@ def evaluate_fixed_probes(model, policy, manifest, make_env, options, output, co
                       search_semantics=SEARCH_SEMANTICS,
                       policy_completed_round=completed_round, adapter_sha256=payload["adapter_sha256"],
                       evaluated_at=time.time(), metrics=metrics, results=records)
-        atomic_json(Path(output) / "probes" / f"slot{slot}.json", result)
-        atomic_json(Path(output) / "probes/latest.json", {k: v for k, v in result.items() if k != "results"})
+        private_json(Path(output) / "probes" / f"slot{slot}.json", result)
+        private_json(Path(output) / "probes/latest.json", {k: v for k, v in result.items() if k != "results"})
         if traces is not None:
-            atomic_json(traces / "results.json", result)
+            private_json(traces / "results.json", result, replace=False)
     return metrics

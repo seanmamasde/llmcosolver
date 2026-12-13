@@ -2,6 +2,8 @@
 
 import gc
 from collections import Counter
+from contextlib import contextmanager
+from dataclasses import is_dataclass, replace
 import hashlib
 import importlib
 import json
@@ -23,6 +25,7 @@ from .models import load_lora
 from .rollout_process import SubprocessVllmPolicy, file_digest
 from .search import SEARCH_SEMANTICS
 from .search_probes import bind_probe_state, digest, evaluate_fixed_probes, probe_due
+from .search_trace import capture_search, private_json
 from .supervised_sft import atomic_json, encode_row, evaluate
 from .training import TrainConfig, Trainer
 
@@ -163,7 +166,30 @@ def trace_summary(result):
                   nonzero_advantages=sum(abs(n.advantage) > 1e-8 for n in policy))
 
 
-def archive_search(result, directory, round, root):
+@contextmanager
+def rollout_trace(directory, policy, env, *, cfg, identity, metadata, sample_seed, index, step, rank, world, archives):
+    # The built-in matrix curricula already accept this standalone root through their row factories.
+    limit = getattr(env, "max_points", None) or getattr(env, "max_lines", None)
+    if limit and is_dataclass(env.state) and hasattr(env.state, "matrix") and hasattr(env.state, "best") and hasattr(env, "problem"):
+        current = env.clone()
+        current.state = replace(env.state, best=env.state.matrix)
+        root = dict(parameters=env.problem.parameters(), solution=current.best_solution(), best_solution=env.best_solution(),
+                    initial_size=env.state.initial_size, horizon=env.horizon, remaining=env.state.remaining,
+                    pending=getattr(env.state, "pending", ()), max_points=limit,
+                    seed=sample_seed)
+        factory, loader = cfg["environment_factory"], "row"
+    else:
+        root = dict(config=cfg, sample_seed=sample_seed, index=index, metadata=metadata, curriculum_identity=identity)
+        factory, loader = cfg["curriculum_factory"], "curriculum_sample"
+    case = dict(id=f"round{step}-rank{rank}-root{index}", root=root, metadata=metadata, sample_seed=sample_seed)
+    with capture_search(directory, policy, case=case, completed_round=step-1, rank=rank, world_size=world,
+                        environment_factory=factory, root_loader=loader, curriculum_identity=identity,
+                        rollout_round=step, round_seconds=cfg.get("round_seconds")) as trace:
+        yield trace
+    archives.append(trace.archive)
+
+
+def archive_search(result, directory, round, root, *, trace=None):
     """Persist a verified improved witness and its replayable path, outside PPO."""
     if result.summary()["best_objective"] <= root["initial_size"]:
         return
@@ -185,8 +211,13 @@ def archive_search(result, directory, round, root):
     key = digest([root, result.solution])
     destination = Path(directory) / f"{key}.json"
     if not destination.exists():
-        atomic_json(destination, dict(round=round, root=root, root_observation=result.root.env.messages(),
-            path=path, on_policy=False, identity="exact_presentation", **result.summary()))
+        try:
+            private_json(destination, dict(round=round, root=root, root_observation=result.root.env.messages(),
+                         path=path, on_policy=False, identity="exact_presentation", **result.summary(),
+                         **({"trace": trace} if trace is not None else {})), replace=False)
+        except FileExistsError:
+            if not destination.is_file():
+                raise
 
 
 def restore_training(trainer, identity, cfg):
@@ -348,12 +379,13 @@ def train(cfg):
                         "search_semantics": SEARCH_SEMANTICS, "search_migrations": trainer.search_migrations,
                         "evaluation_state": trainer.evaluation_state,
                         "stage_manifest": staged, "trainable_parameters": sum(p.numel() for p in params),
-                        "retention": "latest.pt + previous.pt; one adapter; two trace slots/rank; bounded logs"})
+                        "retention": "latest.pt + previous.pt; one adapter; rotating summaries; permanent breakthrough trees; bounded logs"})
         gc.collect()
         torch.cuda.empty_cache()
         phase("inference_loading")
         policy = SubprocessVllmPolicy(cfg, model_path, tokenizer, local_root / f"rank{rank}", local, identity["stop_ids"])
         trainer.policy = policy
+        policy.base_model_sha256 = stage_id
         placement["inference"] = policy.placement
         atomic_json(out / "placements" / f"rank{rank}.json", placement)
         dist.barrier()
@@ -383,14 +415,24 @@ def train(cfg):
                 reason = next(r for r in reasons if r)
                 break
             tick = time.monotonic()
-            envs, expert_rows, roots = curriculum.sample(cfg["seed"]+step*100003+rank*997)
+            sample_seed = cfg["seed"]+step*100003+rank*997
+            envs, expert_rows, roots = curriculum.sample(sample_seed)
             experts = [encode_row(tokenizer, row, cfg["context"], cfg["new_tokens"]) for row in expert_rows]
-            traces = []
+            traces, archives = [], []
+            directory = out / "witnesses" / f"rank{rank}"
+            def capture(index, env):
+                return rollout_trace(directory / "trees", policy, env, cfg=cfg, identity=curriculum.identity,
+                                     metadata=roots[index], sample_seed=sample_seed, index=index, step=step,
+                                     rank=rank, world=world, archives=archives)
+            trainer._trace_context = capture
             def retain(value):
                 index = len(traces)
-                traces.append(trace_summary(value))
+                summary = trace_summary(value)
+                if archives[index] is not None:
+                    summary["trace"] = archives[index]
+                traces.append(summary)
                 if cfg.get("archive_solutions"):
-                    archive_search(value, out / "witnesses" / f"rank{rank}", step, roots[index])
+                    archive_search(value, directory, step, roots[index], trace=archives[index])
             phase("rollout_and_update", round=step, roots=roots)
             deadline = min(time.time()+cfg["round_seconds"], cfg["deadline"]-cfg["shutdown_margin"])
             result = trainer.step(envs, experts=experts, deadline=deadline, on_result=retain)
@@ -407,7 +449,7 @@ def train(cfg):
                                     search=result["search"], seconds=time.monotonic()-tick))
             if len({v["adapter_sha256"] for v in summaries}) != 1:
                 raise RuntimeError("ranks rolled out different adapter weights")
-            atomic_json(out / "traces" / f"rank{rank}_slot{step % cfg['trace_slots']}.json",
+            private_json(out / "traces" / f"rank{rank}_slot{step % cfg['trace_slots']}.json",
                          dict(round=step, roots=roots, searches=traces, rollout=policy.stats))
             metrics = {f"update{i}/{k}": value for i, update in enumerate(result["updates"])
                        for k, value in update.items()}

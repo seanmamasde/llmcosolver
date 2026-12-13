@@ -284,6 +284,32 @@ def test_real_two_rank_probe_reduction_and_bounded_result_export(tmp_path):
     result = json.loads((tmp_path / "probes/slot0.json").read_text())
     assert result["policy_completed_round"] == 20 and len(result["results"]) == 9
     assert all(r["complete"] for r in result["results"])
+    from llmcosolver.inspect_search_trace import inspect
+    improved = [r for r in result["results"] if r["best_size"] > r["initial_size"]]
+    assert improved
+    for row in improved:
+        tape = inspect(row["trace"]["index"], environment)
+        assert tape["replayed_nodes"] == row["nodes"] and tape["summary"]["solution"] == row["solution"]
+
+
+def test_direct_probe_retry_preserves_adapter_and_case_metadata(tmp_path):
+    from test_learning import TinyLM
+
+    rows, cfg, options = fixtures()
+    manifest = fixed_probe_manifest(rows, cfg, {**options, "roots_per_split": {"train": 1}}, {})
+    policy = BaselineProbePolicy()
+    policy.export_path = tmp_path / "export"
+    policy.export_path.mkdir()
+    attempt = tmp_path / "probe"
+    for step in (1, 2):
+        policy.adapter_sha256 = f"revision-{step}"
+        (policy.export_path / "identity").write_text(policy.adapter_sha256)
+        result, = run_local_probes(TinyLM(), policy, manifest, environment, completed_round=step, trace_directory=attempt)
+        saved = Path(result["trace"]["path"]).parent
+        assert (saved / "adapter/identity").read_text() == policy.adapter_sha256
+        assert json.loads((saved / "metadata.json").read_text())["policy_completed_round"] == step
+    assert (attempt / "adapter/identity").read_text() == "revision-1"
+    assert json.loads((attempt / "metadata.json").read_text())["policy_completed_round"] == 1
 
 
 def test_full_probe_traces_keep_all_cases_and_repeated_round_attempts(tmp_path):

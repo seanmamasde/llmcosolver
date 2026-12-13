@@ -4,6 +4,8 @@ The `budget-best-v1` experiment uses rule SFT, online tree-search RL and a
 separate expert imitation update. See [the protocol](../../docs/ssset.md) and
 [dataset schemas and regeneration](DATASETS.md).
 
+For single-GPU inference, see the [menu example](../../docs/inference.md#salem-spencer-sets). For the older eight-shard evaluation, obtain a merged SFT model, an RL adapter, and a seed JSON object with a `sets` list of valid predecessor sets. Read [the protocol](../../docs/ssset.md) before comparing runs.
+
 ## Setup
 
 With sibling `extremal` and `llmcosolver` checkouts, from this directory:
@@ -22,9 +24,9 @@ Load trusted local models and checkpoints only: the Accelerate sharded-index
 
 ## Training
 
-Extract the separate training archive, set `EXTREMAL_DATA_DIR` to its
-`training-data` directory, and set `BASE_MODEL` to a trusted local base model.
-Inside a GPU allocation:
+Follow [the download instructions](DATASETS.md) and set `EXTREMAL_DATA_DIR` to
+`$DATA`. Set `BASE_MODEL` to a trusted local base model. Run the following
+commands inside a GPU allocation.
 
 ```sh
 torchrun --standalone --nproc_per_node=8 -m gemma4_ssset sft \

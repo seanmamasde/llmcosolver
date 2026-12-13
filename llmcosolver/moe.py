@@ -35,7 +35,9 @@ def fast_experts_forward(self, hidden_states, top_k_index, top_k_weights):
         result = torch.cat(pieces, dim=0) if pieces else gathered.new_zeros(0, hidden)
     weights = top_k_weights.reshape(-1).index_select(0, order).unsqueeze(-1)
     weighted = (result.float() * weights).to(hidden_states.dtype)
-    return torch.zeros_like(hidden_states).index_add(0, token_ids, weighted)
+    # Restore router order before reducing. Concurrent CUDA additions can change the next token.
+    routed = weighted.index_select(0, torch.argsort(order))
+    return routed.reshape(hidden_states.shape[0], top_k, hidden).sum(dim=1)
 
 
 def patch_gemma4_experts():

@@ -1,7 +1,9 @@
 """Optional local LLM adapters. Heavy libraries are imported only when used."""
 
-from .api import Proposal
 from collections.abc import Mapping
+from math import isfinite
+
+from .api import Proposal
 
 BASE_CHAT_TEMPLATE = (
     "{{ bos_token }}{% for message in messages %}"
@@ -79,8 +81,9 @@ class TransformersPolicy:
         import torch
         from transformers import GenerationConfig
 
+        trace = getattr(self, "trace", None)
         ids = prompt_ids(
-            self.tokenizer, env, self.context, self.new_tokens, self.candidate_limit
+            self.tokenizer, env, self.context, self.new_tokens, self.candidate_limit, trace=trace
         )
         model = self.model
         device = next(model.parameters()).device
@@ -120,9 +123,12 @@ class TransformersPolicy:
                 output.sequences, output.scores, normalize_logits=True
             )
         proposals = []
+        outputs = [] if trace is not None else None
         for sequence, logps in zip(output.sequences, scores, strict=True):
             tokens = sequence[len(ids) :].tolist()
             logps = logps.tolist()
+            if outputs is not None:
+                outputs.append(dict(tokens=tokens, logprobs=[p if isfinite(p) else str(p) for p in logps]))
             end = next((i for i, t in enumerate(tokens) if t in eos_set), len(tokens))
             tokens = tokens[:end]
             logps = logps[:end]
@@ -137,6 +143,10 @@ class TransformersPolicy:
                     tuple(logps),
                 )
             )
+        if trace is not None:
+            trace("generation", seed=seed, count=count, prompt_ids=ids, response=dict(outputs=outputs),
+                  stop_ids=sorted(eos_set), adapter_sha256=getattr(self, "adapter_sha256", None),
+                  sampling=config.to_dict())
         return proposals
 
 

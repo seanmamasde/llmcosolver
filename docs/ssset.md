@@ -46,3 +46,92 @@ An accepted allocation-tail window is reported separately as partial.
 
 The generic `search`/`Trainer` API has different prompts, stable pool IDs and state
 keys. Use this profile when compatibility with menu-index checkpoints is required.
+
+## Fixed-cardinality width repair
+
+This is a separate policy contract. Given a JSON list of integer coordinates (or
+`{"root": [...]}`), keep exactly the input cardinality and minimize
+`max(points) - min(points) + 1`. The original coordinates are preserved. Use a
+width-trained Gemma adapter, not the historical cardinality-only JSON decoder:
+
+```sh
+python -m llmcosolver.ssset.width_cli --base /local/base --adapter /local/width-adapter \
+  --input root.json --output new-result.json
+```
+
+Pass `--heuristic` instead of the two model paths for the deterministic closure-first
+control. The solver retains its starting witness if no improvement is found.
+`best`, `width`, `path` and `states` describe the returned exact-k witness, while
+`trace` includes temporary underfilled states. The coordinate checksum uses a compact
+JSON array plus one LF. The default tree uses at most 25 expanded states, ten edits
+per path, beam three, three children, the original interval, and a deficit at most
+three. This is a bounded forward repair search, not an optimality certificate.
+
+`width_data` mines interleaved one-point repairs. Reserve construction families and
+seeds before mining; reject a trajectory if **any** state, including its unlabeled
+terminal, matches a held-out start after translation, reflection or dilation. The
+one-token policy is trained with supervised cross-entropy on the legal letter menu.
+Expert scores are never PPO data. Changing the SFT bank on resume requires an
+explicit curriculum transition that records both data hashes, the source adapter
+hash and the admission evidence; the Adam and sampler states are restored.
+
+For a new private SFT run, invoke `python -m llmcosolver.ssset.width_lm --base BASE
+--adapter ORIGINAL_LORA --config run.json`. Set `data` (teacher JSONL), `heldout_files`
+(all reserved root JSONLs), a new `out` directory, `seed`, `lr`, `batch`, `until`
+(absolute optimizer step) and `save` (checkpoint step list). Add `resume` pointing to
+a checkpoint to restore both its weights and optimizer; keep `--adapter` pointing to
+the original parent for the lineage check.
+
+### Block displacement and primitive repair
+
+`gemma4-ssset blocks --base BASE --adapter BLOCK_ADAPTER --input root.json --output new.json`
+runs the joint policy. Its `seat` token specifies a cut rank, the side to move,
+whether to reflect that side, and an inward displacement in the supplied coordinates.
+The solver tests cross-block progressions exactly, with a bounded deletion-cover
+search when sites conflict. The next policy call can choose another placement,
+remove a point, or insert a legally available point. Only an exact-cardinality
+witness can shorten the reported inclusive width. `path` supplies the individual
+physical edits, `trace` supplies charged branches, and `solver` counts the screened
+placements and cover nodes. `--credits` limits all applied primitive edits across
+the tree; moving an arm costs the symmetric difference between the two states.
+`--depth`, `--windows`, `--offsets`, `--cover-nodes`, `--expansions` and `--branch`
+independently limit search. Use `--geometry-only` for deterministic tree scoring,
+and `--primitive-only` for the one-point ablation.
+
+`--reconstruct-policy` offers up to three **restore** actions. Each combines an
+ordinary removal or block displacement with an insertion already verified in the
+one-fill mask. The trace records the intermediate set, inserted coordinate, both
+physical legs and their full cost. `--reconstruct` uses the same menu and gives
+priority to a strict exact-k improvement or a legal one-insertion finish. The raw
+model logits and the source of each priority are logged separately. `--edge-rebuild`
+also permits two checked endpoint removals and two insertions, with an explicit
+pair/probe budget and trace. All modes take only the supplied integer set and
+return an exact-k witness in its coordinate system.
+
+The reconstruction modes run the domain menu through `llmcosolver.search.TreeSearch`
+by default. `--shared-search` also selects it for the original menu; `--profile-tree`
+explicitly selects the historical block-profile traversal. `--control-walk` runs a
+non-tree greedy displacement-and-closure walk with the selected menu and costs.
+The shared engine records all native proposals, transition costs, path-local visits,
+transpositions, incumbent updates and model scores, including failed searches. `--trace-dir` sets
+the private journal path. `--lookahead` is measured in physical edits; reconstruction
+defaults to 16. `--path-edits` sets the physical path budget separately from
+`--credits`, which charges edits across all siblings. The result includes the
+journal index and the lossless geometry screen for each expanded state. The
+non-tree displacement-and-closure walk used in comparisons is `repair_control.displacement_walk`.
+
+### Prospective donor choice
+
+`gemma4-ssset donors --base BASE --adapter BLOCK_ADAPTER --input case.json --budget budget.json --output new.json`
+uses the joint language model to choose two alternatives before any mixed-arm
+placement is screened. The input includes `id`, `family`, `wave`, `root`, and a
+list of `options`. Each option supplies sorted `coordinates` of equal cardinality
+and initial width, `initial_cut`, `left_rank`, `right_rank`, `right_reflect` and a
+stable `root_shape`. The donor score uses the two isolated spans, outer-ray
+occupancies, guaranteed separated width and physical switch cost. The subsequent
+block tree uses the chosen geometry. Pass `--geometry-only` for the matched
+reference. `--budget` specifies `windows`, `offsets`, `cover_nodes`, `depth`,
+`expansions`, `branch`, and `floor`. Each donor receives `4*k + 32` physical
+credits, including the initial switch. The intersection of consecutive states must
+have at least `floor` elements to guarantee that every primitive prefix retains
+that cardinality. Results include the choices, charged edges and exact-k witnesses.

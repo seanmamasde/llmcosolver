@@ -5,7 +5,9 @@ builds a new row sign by sign, then commits it, removes a line, or stops. The
 angle, ambient dimension, capacity and charged horizon are part of the task.
 An improvement within a fixed-angle search is not a free-angle optimum.
 
-The training archive supplies `gemma4_equiangular/sft/` (actions and their
+For downloads, the CPU consistency check, SFT merge and GPU evaluation, follow the [inference guide](../../docs/inference.md#equiangular-lines). The [release manifest](release.json) pins both Hub revisions, including the separate evaluation bank.
+
+The Hub dataset supplies `gemma4_equiangular/sft/` (actions and their
 trajectories) and `gemma4_equiangular/repair_cycles/` (multi-stage teacher
 trajectories). Both have train and validation splits. Use
 `llmcosolver.equiangular_jammed:environment` and `evaluation_splits: ["validation"]`

@@ -1,5 +1,6 @@
 """A small2RL+1IL research loop; problem-specific logic belongs in extremal."""
 
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
@@ -78,6 +79,7 @@ class Trainer:
             train_config,
         )
         self.round = 0
+        self._trace_context = None
         from .learning import _distributed
 
         dist = _distributed()
@@ -116,20 +118,13 @@ class Trainer:
             begin(self.model) if begin else sync(self.model)
         self.round += 1
         try:
-            results = (
-                [
-                    search(
-                        env,
-                        self.policy,
-                        self.search_config,
-                        seed=self.config.seed + 100003 * self.round + i,
-                        deadline=deadline,
-                    )
-                    for i, env in enumerate(environments)
-                ]
-                if self.config.rl_updates
-                else []
-            )
+            results = []
+            if self.config.rl_updates:
+                for i, env in enumerate(environments):
+                    context = self._trace_context(i, env) if self._trace_context else nullcontext()
+                    with context as trace:
+                        results.append(search(env, self.policy, self.search_config, trace=trace,
+                                              seed=self.config.seed + 100003 * self.round + i, deadline=deadline))
         finally:
             if external and callable(getattr(self.policy, "end_rollout", None)):
                 self.policy.end_rollout()
@@ -244,6 +239,7 @@ class Trainer:
         state["search_config"].setdefault("policy_prior", False)
         state["search_config"].setdefault("frontier_from_root", False)
         state["search_config"].setdefault("repair_planning", False)
+        state["search_config"].setdefault("follow_proposal_order", False)
         for key, config in (
             ("search_config", self.search_config),
             ("loss_config", self.loss_config),

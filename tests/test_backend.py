@@ -39,7 +39,14 @@ def test_model_end_of_turn_ids_are_preserved_and_trimmed():
     model = Model()
     env = make_env(n=3)
     env.reset()
-    proposal = TransformersPolicy(model, Tokenizer()).propose(env, 1, 17)[0]
+    from llmcosolver.search_trace import SearchTrace
+    policy = TransformersPolicy(model, Tokenizer())
+    policy.trace = SearchTrace()
+    proposal = policy.propose(env, 1, 17)[0]
+    prompt, generation = policy.trace.events[1:]
+    assert prompt["messages"] == env.messages() and prompt["prompt_ids"] == [1]
+    assert generation["response"]["outputs"][0]["tokens"] == [2, 106, 3]
+    assert generation["response"]["outputs"][0]["logprobs"] == pytest.approx([-.7, -.1, -.8])
     assert set(model.config_seen.eos_token_id) == {1, 106, 50}
     assert (
         proposal.action == 0

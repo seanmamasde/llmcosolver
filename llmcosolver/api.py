@@ -67,6 +67,7 @@ class SearchConfig:
     efficiency_bonus: float = 0.25
     invalid_reward: float = -1.0
     force_kinds: tuple[str, ...] = ("ADD", "REMOVE", "SIGN", "COMMIT", "DELETE")
+    follow_proposal_order: bool = False
 
     def __post_init__(self):
         if any(

@@ -2,6 +2,9 @@ import importlib
 import sys
 
 COMMANDS = {
+    "donors": "llmcosolver.ssset.donor_cli",
+    "blocks": "llmcosolver.ssset.block_cli",
+    "width": "llmcosolver.ssset.width_cli",
     "data": "llmcosolver.ssset.data.training",
     "rules": "llmcosolver.ssset.data.rules",
     "sft": "llmcosolver.ssset.train.rules_sft",
@@ -15,7 +18,7 @@ COMMANDS = {
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         print(
-            "Usage: gemma4-ssset {data,rules,sft,rl,eval,progress,coverage} [options]\n"
+            "Usage: gemma4-ssset {data,rules,sft,rl,eval,progress,coverage,width,blocks,donors} [options]\n"
             "Use COMMAND --help for its arguments."
         )
         return

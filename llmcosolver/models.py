@@ -10,6 +10,7 @@ def load_lora(
     device=None,
     local_files_only=True,
     fast_gemma=True,
+    dtype=None,
 ):
     import torch
     from peft import LoraConfig, PeftModel, get_peft_model
@@ -17,7 +18,8 @@ def load_lora(
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     config = AutoConfig.from_pretrained(model_path, local_files_only=local_files_only)
-    dtype = torch.bfloat16 if str(device).startswith("cuda") else torch.float32
+    if dtype is None:
+        dtype = torch.bfloat16 if str(device).startswith("cuda") else torch.float32
     targets = "all-linear"
     if config.model_type == "gemma4":
         from transformers import Gemma4ForConditionalGeneration
