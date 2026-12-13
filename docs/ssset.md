@@ -14,6 +14,12 @@ adapters and feature policy live in `llmcosolver.ssset.domain`.
 
 Install the optional `ssset` and `vllm` dependencies in a compatible GPU environment.
 Model, roots, repair bank and checkpoint paths are explicit arguments.
+For a first run see [single-GPU inference](inference.md#salem-spencer-sets).
+
+The historical `ssset.eval.results publish` command writes to the target model's
+`main` branch. The refinement driver and coverage runs configured with `hf_repo`
+can invoke it automatically. For a review use the local inference example and
+[submit a separate Hub pull request](../CONTRIBUTING.md#hugging-face-review).
 
 ## Protocol
 

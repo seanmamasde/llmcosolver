@@ -13,8 +13,11 @@ Use an approved account to fetch the primary table and offline data. Point `DATA
 ```bash
 python -m pip install -e '../../../extremal[data]' -e ../.. -e '.[data]'
 export DATA="$PWD/../../../data"
-hf download seanmamasde/extremal --repo-type dataset --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e \
-  --include 'salem_spencer.parquet' 'gemma4_ssset/*' --local-dir "$DATA"
+hf download seanmamasde/extremal salem_spencer.parquet \
+  gemma4_ssset/rules/train.parquet gemma4_ssset/rules/val.parquet \
+  gemma4_ssset/roots/train.parquet gemma4_ssset/repairs/train.parquet \
+  gemma4_ssset/repair_exclusions.parquet gemma4_ssset/manifest.json --repo-type dataset \
+  --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e --local-dir "$DATA"
 python generate_data.py \
   --witnesses "$DATA/salem_spencer.parquet" \
   --exclusions "$DATA/gemma4_ssset/repair_exclusions.parquet" \

@@ -101,8 +101,11 @@ The published adapters have different action formats. Both require the supervise
 The [single-GPU example](../examples/gemma4_ssset/infer.py) uses a menu of legal edits. Choose `n` from 2 through 116. The initial set comes from the primary table for `n-1`.
 
 ```bash
-hf download seanmamasde/gemma4_ssset --revision 73fcf687d93adc983522db8521bb630fe510c3db \
-  --include 'sft/*' 'rl/checkpoint-910/*' --local-dir assets/ssset
+hf download seanmamasde/gemma4_ssset \
+  sft/adapter_config.json sft/adapter_model.safetensors \
+  sft/tokenizer.json sft/tokenizer_config.json sft/chat_template.jinja \
+  rl/checkpoint-910/adapter_config.json rl/checkpoint-910/adapter_model.safetensors \
+  --revision dc159c30a3c1b6cfa749511b644324b83cb38ed6 --local-dir assets/ssset
 python llmcosolver/examples/gemma4_ssset/infer.py --base "$BASE" --adapters assets/ssset \
   --checkpoint 910 --n 9 --expansions 8 --seed 17 --out runs/ssset-model.json
 ```
@@ -149,4 +152,39 @@ python -m llmcosolver.equiangular_eval run --model "$STAGE/merged_sft" --models 
   --cache "$STAGE/cache" --out runs/eql-625
 ```
 
-Inspect `runs/eql-625/manifest.json` for cases and budgets, `probes/` for saved results and traces, and `finished.json` for completion and aggregate metrics. Compare each `best_size` with its `initial_size` and separately with its `global_lower`. Keep incomplete cases visible. A fixed-angle search establishes feasibility at that angle only. See [how to contribute results](../CONTRIBUTING.md).
+Inspect `runs/eql-625/manifest.json` for cases and budgets, `probes/` for saved results and traces, and `finished.json` for completion and aggregate metrics. Compare each `best_size` with its `initial_size` and separately with its `global_lower`. Keep incomplete cases visible. A fixed-angle search establishes feasibility at that angle only.
+
+## Equiangular certificates
+
+If you already downloaded the evaluation bundle, skip the two downloads below. For a new run set `RESULTS=runs/eql-625/probes/slot0.json` in place of the archived path. The master manifest supplies the exact dimension and angle for each case.
+
+```bash
+hf download seanmamasde/gemma4_equiangular eval_results/round-625.json \
+  --revision 173bc9680eaa7a1f1c707481cd68f905608040cc --local-dir assets/eql/models
+hf download seanmamasde/extremal gemma4_equiangular/probes/master.json --repo-type dataset \
+  --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e --local-dir assets/eql/data
+RESULTS=assets/eql/models/eval_results/round-625.json
+python - "$RESULTS" <<'PY'
+import json, sys
+from extremal import get_problem
+master = json.load(open('assets/eql/data/gemma4_equiangular/probes/master.json'))
+cases = {c['id']: c for c in master['cases'] if c['cohort'] == 'ood'}
+rows = [r for r in json.load(open(sys.argv[1]))['results'] if r['cohort'] == 'ood']
+assert len(rows) == len(cases) and {r['id'] for r in rows} == set(cases)
+verified = improved = above_bound = 0
+for row in rows:
+    if not row['complete']:
+        continue
+    case = cases[row['id']]
+    problem = get_problem('equiangular_lines', **case['root']['parameters'])
+    assert problem.verify(row['solution'])
+    size = problem.objective(row['solution'])
+    assert size == row['best_size']
+    verified += 1
+    improved += size > case['initial_size']
+    above_bound += size > case['global_lower']
+print(verified, len(rows) - verified, improved, above_bound)
+PY
+```
+
+Expect `52 0 8 0` for the archived held-out cases. The four counts are verified results, incomplete cases, gains over the starting size and gains over the historical published bound. The 20 frontier cases in the archive form a separate comparison. See [how to contribute results](../CONTRIBUTING.md).

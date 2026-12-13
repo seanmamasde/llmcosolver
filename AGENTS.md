@@ -17,7 +17,7 @@
 ## Monitor and return results
 
 - Use `tail -n 1 runs/sidon-train/metrics.jsonl` or the matching training log. Check the round, policy examples, nonzero advantages, optimizer steps and action-token counts. Inspect `latest.pt` metadata only for a trusted run. `adapter/` is a separate inference export in the example. For generic searches inspect `summary`, `nodes`, `trace.index` and the recorded `stop_reason`. For EQL inspect `manifest.json`, `probes/` and `finished.json`. For SSSet check the returned set, n, size and `metrics`. Do not start a second run just because progress is quiet.
-- Replay recorded decisions with `python -m llmcosolver.inspect_search_trace INDEX --environment-factory llmcosolver.cli:environment_from_root` for standard roots. Use the original factory for custom ones. Distinguish stored replay from fresh model rescoring. Preserve complete evidence for a claimed improvement. Report the exact objective, starting value, restrictions, comparison source, runtime, verified files and unchecked items.
+- Check feasibility and objective against each exact instance. Replay recorded decisions with `python -m llmcosolver.inspect_search_trace INDEX --environment-factory llmcosolver.cli:environment_from_root` for standard roots. Use the original factory for custom ones. Distinguish stored replay from fresh model rescoring. Preserve complete evidence for a claimed improvement. Report the exact objective, starting value, restrictions, comparison source, runtime, verified files and unchecked items.
 
 ## Contribute
 
