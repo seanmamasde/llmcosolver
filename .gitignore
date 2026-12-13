@@ -9,6 +9,10 @@ dist/
 .cache/
 outputs/
 datasets/
+/assets/
+/data/
+/runs/
+*.ckpt
 *.parquet
 *.jsonl
 *.safetensors

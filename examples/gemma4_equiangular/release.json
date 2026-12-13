@@ -7,7 +7,7 @@
   "data": {
     "repo": "seanmamasde/extremal",
     "repo_type": "dataset",
-    "revision": "90e281713ce480779ba8de535b71ff68e8cd8a0e",
+    "revision": "d0eec94c432948d4600cc5b861ef46c1f29cf44f",
     "patterns": [
       "equiangular_lines.parquet",
       "gemma4_equiangular/*"
@@ -16,7 +16,7 @@
   "models": {
     "repo": "seanmamasde/gemma4_equiangular",
     "repo_type": "model",
-    "revision": "173bc9680eaa7a1f1c707481cd68f905608040cc",
+    "revision": "9d0c2f9a90eee612b1922d3951d7adf5fed59152",
     "patterns": [
       "*"
     ]

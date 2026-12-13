@@ -71,7 +71,7 @@ Get access to the [dataset](https://huggingface.co/datasets/seanmamasde/extremal
 hf auth login
 export EXTREMAL_DATA_DIR="$PWD/data"
 hf download seanmamasde/extremal salem_spencer.parquet kissing_number.parquet equiangular_lines.parquet \
-  --repo-type dataset --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e --local-dir "$EXTREMAL_DATA_DIR"
+  --repo-type dataset --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir "$EXTREMAL_DATA_DIR"
 python - <<'PY'
 from extremal import load_witnesses
 for name in ('salem_spencer', 'kissing_number', 'equiangular_lines'):
@@ -94,7 +94,7 @@ hf download google/gemma-4-26B-A4B --revision 24548b62aa021d562695c04aaf7758a1ea
 
 For the line evaluator, install its pinned requirements in a separate environment or use its pinned versions from the outset. The shared base download can be reused.
 
-The published adapters have different action formats. Both require the supervised adapter to be merged into the base before applying a single RL adapter. Keep each problem's reference separate. The geometry menu, Seidel-sign and Salem-Spencer state-table prompts are distinct protocols.
+Each policy uses its own action format. Merge the matching supervised adapter into the pinned pretrained base before applying a single RL adapter. Keep separate reference directories for Salem-Spencer, Gram columns, patch exchange and line signs. [Training and extension guide](geometry.md)
 
 ## Salem-Spencer sets
 
@@ -105,7 +105,7 @@ hf download seanmamasde/gemma4_ssset \
   sft/adapter_config.json sft/adapter_model.safetensors \
   sft/tokenizer.json sft/tokenizer_config.json sft/chat_template.jinja \
   rl/checkpoint-910/adapter_config.json rl/checkpoint-910/adapter_model.safetensors \
-  --revision dc159c30a3c1b6cfa749511b644324b83cb38ed6 --local-dir assets/ssset
+  --revision ed1ba806b5a5d2b3e0ec8fb1256c67492a88efc7 --local-dir assets/ssset
 python llmcosolver/examples/gemma4_ssset/infer.py --base "$BASE" --adapters assets/ssset \
   --checkpoint 910 --n 9 --expansions 8 --seed 17 --out runs/ssset-model.json
 ```
@@ -114,7 +114,9 @@ This short evaluation uses menu IDs and disables synthetic additions and removal
 
 ## Kissing numbers
 
-The two listed Hub model repositories supply SSSet and line policies. There is no dedicated kissing adapter in this release. For a model baseline, use the local base with the exact Gram environment. An untuned base may emit invalid actions. For a trained policy, add `--adapter` pointing to an adapter trained with this same grammar and base.
+Start with [the released kissing model](https://huggingface.co/seanmamasde/gemma4_kissing/tree/publication-review-20261213). The [geometry walkthrough](geometry.md) covers downloading the Gram and exchange adapters, replaying the saved cases, inference with the correct SFT merge, and training. Use Gram round 700 for the archived low-dimensional evaluation and exchange round 48 for patch decisions. The latest available rounds are 733 and 49 respectively.
+
+The optional baseline below uses the untuned local base with a different grammar. It generates an entire Gram row at once. An untuned base may emit invalid actions. Only pass `--adapter` here for your own compatible full-row policy.
 
 ```bash
 llmcosolver search --problem kissing_number --mode gram --dimension 3 --max-points 12 \
@@ -160,9 +162,9 @@ If you already downloaded the evaluation bundle, skip the two downloads below. F
 
 ```bash
 hf download seanmamasde/gemma4_equiangular eval_results/round-625.json \
-  --revision 173bc9680eaa7a1f1c707481cd68f905608040cc --local-dir assets/eql/models
+  --revision 9d0c2f9a90eee612b1922d3951d7adf5fed59152 --local-dir assets/eql/models
 hf download seanmamasde/extremal gemma4_equiangular/probes/master.json --repo-type dataset \
-  --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e --local-dir assets/eql/data
+  --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir assets/eql/data
 RESULTS=assets/eql/models/eval_results/round-625.json
 python - "$RESULTS" <<'PY'
 import json, sys

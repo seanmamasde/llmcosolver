@@ -11,6 +11,7 @@ from llmcosolver.rollout_process import file_digest
 from llmcosolver.search_probes import bind_probe_state, digest, due_cohorts
 from llmcosolver.supervised_sft import atomic_json
 
+PINNED_IDENTITY_REVISIONS = tuple(f"jammed-probe-revision.v{i}" for i in (3, 4, 5, 6))
 
 def load_revision(cfg):
     spec = cfg.get("probe_revision")
@@ -20,7 +21,7 @@ def load_revision(cfg):
     if file_digest(path) != spec["sha256"]:
         raise ValueError("probe revision checksum differs")
     revision = json.loads(path.read_text())
-    if revision["format"] not in ("jammed-probe-revision.v1", "jammed-probe-revision.v2", "jammed-probe-revision.v3", "jammed-probe-revision.v4"):
+    if revision["format"] not in ("jammed-probe-revision.v1", "jammed-probe-revision.v2", *PINNED_IDENTITY_REVISIONS):
         raise ValueError("unsupported probe revision")
     if cfg["probe"] not in (revision["previous_options"], revision["options"]):
         raise ValueError("probe options differ from the requested revision")
@@ -30,7 +31,7 @@ def load_revision(cfg):
 def resume_probe_runtime(trainer, identity, revision):
     """Permit only the pinned runtime change; all training identity fields must agree."""
     old = trainer.data_state
-    if revision and revision["format"] in ("jammed-probe-revision.v3","jammed-probe-revision.v4"):
+    if revision and revision["format"] in PINNED_IDENTITY_REVISIONS:
         allowed = ({"curriculum", "teacher", "runtime_sha256"} if revision["format"].endswith("v3") else
                    {"runtime_sha256","probe_interval","probe_schedule"})
         if (digest(old) != revision["previous_training_identity_sha256"] or
@@ -47,7 +48,80 @@ def resume_probe_runtime(trainer, identity, revision):
         raise ValueError("jammed resume contract changed")
 
 
+def focused_d18_manifest(curriculum, options, revision):
+    from llmcosolver.geometry import seidel_key
+
+    previous, manifest = revision["previous_manifest"], revision["manifest"]
+    cohorts = {"ood", "ood_frontier"}
+    if (digest(previous) != revision["previous_evaluation_state"]["manifest_sha256"] or
+            manifest["data_identity"] != curriculum.identity or manifest.get("persist_breakthroughs") is not True):
+        raise ValueError("invalid predecessor or data for d18 evaluation")
+    counts = {s: len({c['root_id'] for c in manifest['cases'] if c['cohort'] == s}) for s in cohorts}
+    if options != {**revision['previous_options'], 'cohort_intervals':dict.fromkeys(cohorts,100), 'roots_per_split':counts}:
+        raise ValueError('d18 evaluation must retain the full-budget 100-round schedule')
+    if manifest != {**previous, 'cases':manifest['cases'], 'search_by_cohort':manifest['search_by_cohort'],
+                    'unique_roots_per_cohort':counts, 'persist_breakthroughs':True}:
+        raise ValueError('d18 revision changed an unrelated manifest field')
+    searches = manifest['search_by_cohort']
+    if searches.keys() != cohorts or searches['ood'] != searches['ood_frontier']:
+        raise ValueError('expected matched d18 search budgets')
+    after = asdict(SearchConfig(**searches['ood']))
+    budgets = {'expansions','max_nodes','horizon','lookahead','resamples','children'}
+    for cohort in cohorts:
+        before = asdict(SearchConfig(**previous['search_by_cohort'][cohort]))
+        if (any(after[k] != before[k] for k in before.keys()-budgets) or
+                any(after[k] <= before[k] for k in budgets)):
+            raise ValueError('only larger per-tree d18 budgets are allowed')
+    horizon = after['horizon']
+    retained = [{**c, 'root':{**c['root'], 'horizon':horizon, 'remaining':horizon}} for c in previous['cases']
+                if c['cohort'] in cohorts and c['dimension'] == 18]
+    cases = manifest['cases']
+    if cases[:len(retained)] != retained or len({c['id'] for c in cases}) != len(cases):
+        raise ValueError('d18 roots and seeds must be retained exactly')
+    by_root, geometries = {}, set()
+    for i,c in enumerate(cases):
+        root = c['root']
+        if (i >= len(retained) and c['cohort'] != 'ood_frontier' or c['dimension'] != 18 or
+                c['angle'] != '1/5' or root['parameters'] != {'dimension':18,'alpha':'1/5'} or
+                root['horizon'] != horizon or root['remaining'] != horizon or root['max_points'] != 96 or
+                c['initial_size'] != 57 or c['target_size'] != 58 or c['global_lower'] != 57 or
+                c['global_optimum'] is not None or root['prompt_version'] != REPAIR_PROMPT):
+            raise ValueError('unexpected d18 probe root or target')
+        ident=c['root_id']
+        if ident not in by_root:
+            env=environment(root)
+            require_jammed(env)
+            key=seidel_key(env.state.matrix)
+            if (key in geometries or env.info()['rank'] != 18 or len(env.state.matrix) != 57 or
+                    not env.problem.verify(env.best_solution())):
+                raise ValueError('duplicate or invalid d18 geometry')
+            geometries.add(key)
+            by_root[ident]=[]
+        by_root[ident].append(c)
+    for rows in by_root.values():
+        if (len(rows) != options['repeats'] or len({r['seed'] for r in rows}) != len(rows) or
+                any(r['root'] != rows[0]['root'] or r.get('rotation_slot') != rows[0].get('rotation_slot') for r in rows) or
+                (rows[0]['cohort']=='ood_frontier' and rows[0].get('rotation_slot') not in range(manifest['rotation_cycle']))):
+            raise ValueError('invalid d18 repeat or rotation')
+    return manifest
+
+
 def revision_manifest(curriculum, cfg, revision):
+    if revision and revision['format'] == 'jammed-probe-revision.v6':
+        return focused_d18_manifest(curriculum, cfg['probe'], revision)
+    if revision and revision["format"] == "jammed-probe-revision.v5":
+        previous, manifest = revision["previous_manifest"], revision["manifest"]
+        if (digest(previous) != revision["previous_evaluation_state"]["manifest_sha256"] or
+                manifest != previous or manifest["data_identity"] != curriculum.identity):
+            raise ValueError("schedule revision must preserve all cases, seeds, data and search settings")
+        old = revision["previous_options"]
+        intervals = {"train":100, "validation":100, "ood":25, "ood_frontier":25}
+        expected = {**old, "start_round":700, "interval":100,
+                    "cohort_intervals":{cohort:100 for cohort in intervals}}
+        if (old.get("start_round") != 600 or old.get("interval") != 25 or
+                old.get("cohort_intervals") != intervals or cfg["probe"] != expected):
+            raise ValueError("expected unchanged round700 evaluation followed by all-cohort100 schedule")
+        return manifest
     if revision and revision["format"] == "jammed-probe-revision.v4":
         previous,manifest=revision["previous_manifest"],revision["manifest"]
         if digest(previous)!=revision["previous_evaluation_state"]["manifest_sha256"]:
@@ -195,17 +269,21 @@ def revision_manifest(curriculum, cfg, revision):
 def bind_revision(trainer, manifest, options, output, revision, *, write=True):
     """Archive the previous probe identity and retain all earlier trace/results files."""
     previous = trainer.evaluation_state
-    changed = bool(revision and previous and previous.get("manifest_sha256") != digest(manifest))
+    schedule_changed = bool(revision and revision["format"] == "jammed-probe-revision.v5" and previous and
+                            any(previous.get(k) != options.get(k) for k in ("interval","start_round","cohort_intervals")))
+    changed = bool(revision and previous and (previous.get("manifest_sha256") != digest(manifest) or schedule_changed))
     if changed:
         if previous != revision["previous_evaluation_state"]:
             raise ValueError("unrecognized previous probe identity")
+        if trainer.pending_probe is not None:
+            raise ValueError("complete the pending old probe before changing evaluation")
         if write:
             directory = Path(output) / "probes"
             path = directory / "manifest.json"
             existing = json.loads(path.read_text())
             if digest(existing) not in (previous["manifest_sha256"], digest(manifest)):
                 raise ValueError("persisted probe manifest is not the requested predecessor")
-            archive = directory / "revisions" / previous["manifest_sha256"]
+            archive = directory / "revisions" / (digest(previous) if schedule_changed else previous["manifest_sha256"])
             if digest(existing) == previous["manifest_sha256"]:
                 atomic_json(archive / "manifest.json", existing)
                 enablement = directory / "enablement.json"

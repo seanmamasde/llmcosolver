@@ -176,7 +176,7 @@ def train(cfg):
     if maximum < 1:
         raise ValueError("not enough SFT examples for one global batch")
     logger = None
-    if rank == 0:
+    if rank == 0 and cfg.get("track_online", True):
         import wandb
 
         logger = wandb.init(project=cfg["wandb_project"], entity=cfg["wandb_entity"], name=cfg["run_name"],
@@ -236,10 +236,11 @@ def train(cfg):
             payload = {"sft/step": step, "time": time.time(), **metrics}
             with (out / "metrics.jsonl").open("a") as handle:
                 handle.write(json.dumps(payload, allow_nan=False)+"\n")
-            logger.log(payload)
+            if logger is not None:
+                logger.log(payload)
             atomic_json(out / "progress.json", dict(step=step, max_steps=maximum, world_size=world,
                         examples_seen=step*global_batch, started_at=started, updated_at=time.time(),
-                        wandb_url=logger.url, status="training", metrics=metrics))
+                        wandb_url=logger.url if logger is not None else None, status="training", metrics=metrics))
 
     try:
         print(f"SFT_PHASE rank={rank} initial_validation", flush=True)
@@ -278,7 +279,7 @@ def train(cfg):
             model.save_pretrained(out / "adapter", safe_serialization=True)
             tokenizer.save_pretrained(out / "adapter")
             atomic_json(out / "finished.json", dict(step=trainer.round, planned_steps=maximum,
-                        completed=trainer.round == maximum, finished_at=time.time(), wandb_url=logger.url))
+                        completed=trainer.round == maximum, finished_at=time.time(), wandb_url=logger.url if logger is not None else None))
     finally:
         if logger is not None:
             logger.finish()

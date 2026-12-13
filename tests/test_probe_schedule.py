@@ -53,6 +53,23 @@ def test_frontier_rotation_preserves_fixed_ood_and_repeats():
         assert result["parent_manifest_sha256"]==digest(master)
 
 
+def test_all_cohorts_every100_preserves_round700_and_advances_frontier():
+    options={**OPTIONS,"interval":100,"start_round":700,
+             "cohort_intervals":{s:100 for s in OPTIONS["cohort_intervals"]}}
+    fixed=[dict(id=s,root_id=s,cohort=s) for s in ("train","validation","ood")]
+    rotating=[dict(id=f"slot{s}",root_id=f"slot{s}",cohort="ood_frontier",rotation_slot=s) for s in range(4)]
+    master=dict(cases=fixed+rotating,rotation_cycle=4,search={})
+    assert [r for r in range(677,1001) if probe_due(r,options)]==[700,800,900,1000]
+    assert scheduled_manifest(master,options,700)==scheduled_manifest(master,OPTIONS,700)
+    for slot,step in enumerate((700,800,900,1000)):
+        selected=scheduled_manifest(master,options,step)
+        assert selected["rotation_slot"]==slot and selected["cases"]==fixed+[rotating[slot]]
+        assert {c["cohort"] for c in selected["cases"]}==set(options["cohort_intervals"])
+    cfg=dict(probe=options,round_admission_seconds=1200,probe_admission_seconds=54000)
+    assert round_admission_seconds(cfg,700)==55200
+    assert round_admission_seconds(cfg,725)==1200
+
+
 def test_cohort_budgets_and_case_protocol_survive_subset_selection():
     torch=pytest.importorskip("torch")
     from test_search_evidence import FreeDecisions,MajorityPolicy

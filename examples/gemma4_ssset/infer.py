@@ -43,16 +43,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', required=True, type=Path)
     parser.add_argument('--adapters', required=True, type=Path)
-    parser.add_argument('--checkpoint', type=int, choices=(200, 449, 910), default=910)
+    parser.add_argument('--checkpoint', type=int, choices=(200, 449, 910, 1060), default=910)
     parser.add_argument('--n', type=int, choices=range(2, 117), metavar='2..116', default=116)
     parser.add_argument('--expansions', type=int, default=8)
     parser.add_argument('--seed', type=int, default=17)
-    parser.add_argument('--out', type=Path, required=True)
+    output = parser.add_mutually_exclusive_group(required=True)
+    output.add_argument('--out', type=Path)
+    output.add_argument('--merge-out', type=Path, help='save the frozen SFT reference and exit')
     args = parser.parse_args()
-    if args.expansions < 1 or args.out.exists():
-        parser.error('use a positive expansion budget and a new output file')
-    previous = args.n - 1
-    initial = next(load_witnesses('salem_spencer', n_range=(previous, previous), verify=True))['solution']
+    if args.expansions < 1 or (args.out or args.merge_out).exists():
+        parser.error('use a positive expansion budget and a new output path')
+    if args.out:
+        previous = args.n - 1
+        initial = next(load_witnesses('salem_spencer', n_range=(previous, previous), verify=True))['solution']
 
     import torch
     from peft import PeftModel
@@ -65,6 +68,11 @@ def main():
         args.base, dtype=torch.bfloat16, attn_implementation='sdpa', local_files_only=True)
     reference = PeftModel.from_pretrained(base, str(sft), autocast_adapter_dtype=False)
     merged = reference.merge_and_unload(safe_merge=True)
+    if args.merge_out:
+        args.merge_out.mkdir(parents=True, exist_ok=False)
+        merged.save_pretrained(args.merge_out, safe_serialization=True, max_shard_size='5GB')
+        tokenizer.save_pretrained(args.merge_out)
+        return
     adapter = args.adapters / 'rl' / f'checkpoint-{args.checkpoint}'
     model = PeftModel.from_pretrained(merged, str(adapter), is_trainable=False).to('cuda').eval()
 

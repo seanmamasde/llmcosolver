@@ -1,27 +1,29 @@
-# Kissing-number Gram repair
+# Gemma 4 for kissing numbers
 
-`llmcosolver.kissing_gram.environment(row)` accepts rational unit columns in
-dimensions 1 through 5, with denominators up to 65,536. Its finite proposal
-menu does not restrict the legal ADD actions. `llmcosolver.kissing_exchange`
-uses a different action space: a placement evicts its blockers within a fixed
-finite patch. Patch scores alone do not certify a full spherical configuration.
+[Download, verify, train and run inference](../../docs/geometry.md) · [Model](https://huggingface.co/seanmamasde/gemma4_kissing/tree/publication-review-20261213) · [Inputs](https://huggingface.co/datasets/seanmamasde/extremal/tree/publication-review-20261213/gemma4_kissing)
 
-For the full-row model baseline and exact result checks, see the [inference guide](../../docs/inference.md#kissing-numbers). To download the separate teacher files after authenticating, run this from the solver checkout.
+## Two independent policies
 
-```sh
-export EXTREMAL_DATA_DIR="$PWD/../data"
-hf download seanmamasde/extremal --repo-type dataset --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e \
-  --include 'gemma4_kissing/*' --local-dir "$EXTREMAL_DATA_DIR"
+The first model learns to add and remove points encoded by rational Gram columns in dimensions 1 through 3. It uses a fixed basis with Gram matrix B. Given two inner-product columns y and z, their inner product is `y^T B^-1 z`. A finite menu suggests columns. The exact environment accepts compatible reduced columns with denominators through 65,536. The held-out dimension-4 target is 24. The four dimension-5 roots each start at 40.
+
+The separate `exchange/` model works in a finite patch. PLACE evicts its blockers, DROP removes a direction and STOP ends the path. Training dimensions are 3, 4, 6, 7, 9, 10, 13, 14 and 15. Validation uses 5, 8 and 16. The transfer stock uses 32 through 35. Counts include a fixed exterior. Check the full construction before claiming a global result.
+
+## Replay and regenerate
+
+From the solver checkout, point `K` to the downloaded `gemma4_kissing` folder and run `python -m pip install -e '.[eql]'` for the graph dependency. The exchange generator imports the [Python clique solver](../../solvers/clique.py). The two packaged training sets already contain the final teacher rows. Run generation only on an allocated compute host. Use a new path each time.
+
+```bash
+export K="$EXTREMAL_DATA_DIR/gemma4_kissing"
+python examples/gemma4_kissing/verify_training.py "$K"
+python examples/gemma4_kissing/prepare.py --source "$K/sources/kissing_number.jsonl.gz" \
+  --bounds "$K/cohn_bounds.json" --workers 2 --out ../runs/gram-teachers
+python examples/gemma4_kissing/exchange_data.py --source "$K/sources/kissing_number.jsonl.gz" \
+  --workers 2 --out ../runs/exchange-teachers
+python examples/gemma4_kissing/exchange_cases.py "$K/exchange/codes" ../runs/cases.json --count 8
 ```
 
-The `gemma4_kissing/` directory contains
-expert actions and trajectories in dimensions 1-3 (train) and 4 (validation).
-All target sizes are classical optima. To check the action stream against the
-exact environment without loading a model:
+`verify_training.py` compares all serialized supervised Gram examples to exact trajectory replays. Compare regenerated JSON after decompression because gzip headers can differ. The local clique search can vary with the runtime. The historical exchange case bank has 64 cases. Only 8 of them are selected for the fixed transfer evaluation. The 6 validation probes use separate examples.
 
-```sh
-python examples/gemma4_kissing/verify_training.py "$EXTREMAL_DATA_DIR/gemma4_kissing"
-```
+## Restore a complete transfer witness
 
-For single-action imitation use `llmcosolver.kissing_gram:environment` and
-`evaluation_splits: ["validation"]`. These examples have no behavior logprobs.
+The `exchange verify` and `exchange infer` commands perform this check for transfer cases. For a transfer case in the original `cases_v1.json`, match the case ID, `stock_sha256` and patch ID to the saved result. The `released` indices refer to the original explicit stock. `exchange_cases.materialize(code, case, env)` restores the unmodified exterior plus selected patch directions. Use `extremal.problems.kissing_number.layers.load_layers` and `verify_layers` for these signed-layer stocks. Retain the exact input, full solution and computed size. A successful recovery can merely restore the starting construction. [Contribution checklist](../../CONTRIBUTING.md)

@@ -235,3 +235,59 @@ def test_ood_schedule_revision_keeps_training_state_and_original_cases(tmp_path)
     bad=copy.deepcopy(revision);bad["manifest"]["cases"][0]["seed"]=3
     with pytest.raises(ValueError,match="preserve original"):
         revision_manifest(curriculum,cfg,bad)
+
+
+def test_schedule_only_revision_preserves_optimizer_and_resumes_without_probe_reset(tmp_path):
+    from types import SimpleNamespace
+    from llmcosolver.search_probes import probe_due
+    _,cfg,revision,old,identity,manifest=search_fixture()
+    previous_options={**cfg["probe"],"interval":25,"start_round":600,
+                      "cohort_intervals":{"train":100,"validation":100,"ood":25,"ood_frontier":25}}
+    options={**previous_options,"interval":100,"start_round":700,
+             "cohort_intervals":{s:100 for s in previous_options["cohort_intervals"]}}
+    old={**old,"probe_interval":25,"probe_schedule":{k:previous_options[k] for k in ("start_round","cohort_intervals")}}
+    identity={**identity,"probe_interval":100,"probe_schedule":{k:options[k] for k in ("start_round","cohort_intervals")}}
+    curriculum=SimpleNamespace(identity=manifest["data_identity"])
+    cfg={**cfg,"probe":options}
+    model=TinyLM()
+    trainer=Trainer(model,torch.optim.AdamW(model.parameters()),None,loss_config=LossConfig(kl=0))
+    update(model,trainer.optimizer,[Example((1,),(2,),imitation_weight=1)],LossConfig(kl=0))
+    trainer.round,trainer.data_state=676,old
+    previous_state=bind_probe_state(trainer,manifest,previous_options,tmp_path)
+    trainer.save(tmp_path/"latest.pt")
+    weights,adam=copy.deepcopy(model.state_dict()),copy.deepcopy(trainer.optimizer.state_dict())
+    revision={**revision,"format":"jammed-probe-revision.v5","previous_manifest":manifest,"manifest":manifest,
+              "previous_options":previous_options,"options":options,"previous_evaluation_state":previous_state,
+              "previous_training_identity_sha256":digest(old),"training_identity_sha256":digest(identity),
+              "checkpoint_sha256":file_digest(tmp_path/"latest.pt")}
+    path=tmp_path/"revision.json";path.write_text(json.dumps(revision))
+    assert load_revision({**cfg,"probe_revision":{"path":str(path),"sha256":file_digest(path)}})==revision
+    assert revision_manifest(curriculum,cfg,revision)==manifest
+    result=initialize_training(trainer,cfg,identity,tmp_path,revision)
+    assert result["kind"]=="evaluation_revision" and result["round"]==676 and result["adam_steps"]==[1]
+    assert all(torch.equal(v,model.state_dict()[k]) for k,v in weights.items())
+    assert all(torch.equal(v,trainer.optimizer.state_dict()["state"][k][name])
+               for k,state in adam["state"].items() for name,v in state.items())
+    trainer.pending_probe={"round":676,"manifest_sha256":digest(manifest)}
+    with pytest.raises(ValueError,match="pending"):
+        bind_revision(trainer,manifest,options,tmp_path,revision)
+    trainer.pending_probe=None
+    assert bind_revision(trainer,manifest,options,tmp_path,revision)
+    assert not probe_due(trainer.round,options)
+    assert json.loads((tmp_path/"probes/revisions"/digest(previous_state)/"enablement.json").read_text())["interval"]==25
+    assert json.loads((tmp_path/"probes/manifest.json").read_text())==manifest
+    assert not bind_revision(trainer,manifest,options,tmp_path,revision)
+    bad=copy.deepcopy(revision);bad["manifest"]=copy.deepcopy(manifest);bad["manifest"]["cases"][0]["seed"]=999
+    with pytest.raises(ValueError,match="preserve all"):
+        revision_manifest(curriculum,cfg,bad)
+    with pytest.raises(ValueError,match="all-cohort100"):
+        revision_manifest(curriculum,{**cfg,"probe":{**options,"per_root_seconds":150}},revision)
+    with pytest.raises(ValueError,match="resume contract"):
+        initialize_training(trainer,cfg,{**identity,"training_data":"changed"},tmp_path,revision)
+    # Repeating a migration after interruption still retains the previous Adam state.
+    initialize_training(trainer,cfg,identity,tmp_path,revision)
+    assert bind_revision(trainer,manifest,options,tmp_path,revision)
+    trainer.data_state=identity
+    trainer.save(tmp_path/"latest.pt")
+    assert initialize_training(trainer,cfg,identity,tmp_path,revision)=={"kind":"resume","round":676}
+    assert not bind_revision(trainer,manifest,options,tmp_path,revision)

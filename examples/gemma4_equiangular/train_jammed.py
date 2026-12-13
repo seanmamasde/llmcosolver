@@ -30,7 +30,7 @@ from llmcosolver.search_probes import digest, due_cohorts, evaluate_fixed_probes
 from llmcosolver.search_trace import json_value
 from llmcosolver.supervised_sft import atomic_json, encode_row
 from llmcosolver.training import Trainer, TrainConfig
-from jammed_probe_revision import bind_revision, load_revision, resume_probe_runtime, revision_manifest
+from jammed_probe_revision import PINNED_IDENTITY_REVISIONS, bind_revision, load_revision, resume_probe_runtime, revision_manifest
 
 
 def require_worker_allocation(cfg, rank, world, cgroup):
@@ -79,11 +79,11 @@ def initialize_training(trainer, cfg, identity, out, revision=None):
     if (out/"latest.pt").exists():
         trainer.load(out/"latest.pt")
         if trainer.data_state != identity:
-            if revision and revision["format"] in ("jammed-probe-revision.v3","jammed-probe-revision.v4"):
+            if revision and revision["format"] in PINNED_IDENTITY_REVISIONS:
                 if file_digest(out/"latest.pt") != revision["checkpoint_sha256"]:
                     raise ValueError("repair migration checkpoint checksum differs")
             resume_probe_runtime(trainer, identity, revision)
-            if revision and revision["format"] in ("jammed-probe-revision.v3","jammed-probe-revision.v4"):
+            if revision and revision["format"] in PINNED_IDENTITY_REVISIONS:
                 return {"kind":"curriculum_revision" if revision["format"].endswith("v3") else "evaluation_revision", "round":trainer.round,
                         "source_sha256":revision["checkpoint_sha256"], "revision":revision["id"],
                         "old_data_identity":trainer.data_state, "new_data_identity":identity,
@@ -131,12 +131,12 @@ def saved_probe(trainer, manifest, evaluate, save, log):
     save()
 
 
-def main():
+def main(*, cfg=None, curriculum_type=Curriculum, make_env=environment, identity_fn=training_identity):
     import torch
     import torch.distributed as dist
-    import wandb
 
-    cfg = json.loads(Path(os.environ["EQL_RL_CONFIG"]).read_text())
+    if cfg is None:
+        cfg = json.loads(Path(os.environ["EQL_RL_CONFIG"]).read_text())
     revision = load_revision(cfg)
     if revision:
         cfg = {**cfg, "probe": revision["options"]}
@@ -181,7 +181,7 @@ def main():
         reference = hashlib.sha256(json.dumps(stage, sort_keys=True).encode()).hexdigest()
         if (cfg.get("reference_id") is not None and reference != cfg["reference_id"]) or len(set(gather(reference))) != 1:
             raise ValueError("frozen reference changed")
-        curriculum = Curriculum(cfg)
+        curriculum = curriculum_type(cfg)
         phase("model_loading")
         torch.manual_seed(cfg["seed"])
         model, tokenizer = load_lora(str(model_path), device=str(device))
@@ -193,7 +193,12 @@ def main():
         trainer = Trainer(model,optimizer,None,tokenizer=tokenizer,reference_id=reference,
                           search_config=SearchConfig(**cfg["search"]),loss_config=LossConfig(**cfg["loss"]),
                           train_config=TrainConfig(**cfg["training"]))
-        identity = training_identity(cfg,curriculum,reference,world,stop_ids(model,tokenizer)|{int(tokenizer.eos_token_id)})
+        identity = identity_fn(cfg,curriculum,reference,world,stop_ids(model,tokenizer)|{int(tokenizer.eos_token_id)})
+        initial = None
+        if cfg.get("initial_data"):
+            initial = curriculum_type({**cfg, "data": cfg["initial_data"]})
+            identity["initial_curriculum"] = initial.identity
+            identity["initial_rounds"] = cfg["initial_rounds"]
         continuing = (out/"latest.pt").exists()
         initialized = initialize_training(trainer,cfg,identity,out,revision)
         if rank == 0:
@@ -203,7 +208,8 @@ def main():
         trainer.data_state = identity
         parent_round = cfg.get("parent_round", 0)
         if trainer.round < parent_round: raise ValueError("checkpoint predates declared curriculum parent")
-        if rank == 0:
+        if rank == 0 and cfg.get("track_online", True):
+            import wandb
             logger = wandb.init(project=cfg["wandb_project"],entity=cfg["wandb_entity"],id=cfg["wandb_id"],
                                 name=cfg["run_name"],resume="must" if continuing else "allow",mode="online",dir=str(out),config=None if continuing else cfg)
             if logger.offline: raise RuntimeError("online tracking required")
@@ -215,13 +221,19 @@ def main():
                 logger.config.update(dict(probe=cfg["probe"],probe_revision=cfg["probe_revision"],
                     evaluation_revision_round=trainer.round,nodes=cfg["nodes"],gpus_per_node=cfg["gpus_per_node"]),allow_val_change=True)
             logger.define_metric("rl/round"); logger.define_metric("*",step_metric="rl/round")
-            atomic_json(out/"effective_config.json",{**cfg,"identity":identity})
             atomic_json(out/"wandb_run.json",dict(id=logger.id,url=logger.url))
+        if rank == 0:
+            atomic_json(out/"effective_config.json",{**cfg,"identity":identity})
         phase("inference_loading",round=trainer.round)
         gc.collect(); torch.cuda.empty_cache()
         policy = SubprocessVllmPolicy(cfg,str(model_path),tokenizer,Path(cfg["local_root"])/f"rank{rank}",local,stop_ids(model,tokenizer))
         trainer.policy = policy
-        probe_manifest = revision_manifest(curriculum,cfg,revision)
+        if cfg.get("fixed_manifest"):
+            probe_manifest = json.loads(Path(cfg["fixed_manifest"]).read_text())
+            if revision or probe_manifest["data_identity"] != curriculum.identity:
+                raise ValueError("fixed probes belong to a different curriculum")
+        else:
+            probe_manifest = revision_manifest(curriculum,cfg,revision)
         if len(set(gather(digest(probe_manifest)))) != 1: raise ValueError("probe mismatch across ranks")
         probe_changed = bind_revision(trainer,probe_manifest,cfg["probe"],out,revision,write=rank==0)
         dist.barrier()
@@ -229,7 +241,8 @@ def main():
         def log(step, metrics):
             if rank == 0:
                 payload = {"rl/round":step,"rl/curriculum_round":step-parent_round,"time":time.time(),**metrics}
-                logger.log(payload)
+                if logger is not None:
+                    logger.log(payload)
                 with (out/"metrics.jsonl").open("a") as f: f.write(json.dumps(payload,allow_nan=False)+"\n")
                 atomic_json(out/"progress.json",dict(round=step,curriculum_round=step-parent_round,time=time.time(),status="training",metrics=metrics))
                 print("JAMMED_RL_UPDATE",json.dumps(payload),flush=True)
@@ -240,13 +253,13 @@ def main():
             phase("fixed_jammed_probe",round=trainer.round)
             selected=scheduled_manifest(probe_manifest,cfg["probe"],trainer.round)
             saved_probe(trainer,selected,
-                lambda:evaluate_fixed_probes(model,policy,selected,environment,cfg["probe"],out,trainer.round,rank,world,cutoff),
+                lambda:evaluate_fixed_probes(model,policy,selected,make_env,cfg["probe"],out,trainer.round,rank,world,cutoff),
                 lambda:checkpoint(trainer,tokenizer,out,rank),log)
 
         if initialized["kind"] in ("curriculum_revision","evaluation_revision"):
             checkpoint(trainer,tokenizer,out,rank)
         if (trainer.pending_probe is not None or
-            probe_changed and initialized["kind"] not in ("curriculum_revision","evaluation_revision") or
+            probe_changed and not cfg.get("fixed_manifest") and initialized["kind"] not in ("curriculum_revision","evaluation_revision") or
             not continuing and cfg.get("initial_probe",True)):
             probe()
         reason = "round_limit"
@@ -258,7 +271,8 @@ def main():
             if any(reasons): reason = next(r for r in reasons if r); break
             phase("jammed_rollout",round=step)
             started = time.monotonic()
-            envs, roots = curriculum.sample(cfg["seed"]+step*100003+rank*997)
+            active = initial if initial is not None and step <= cfg["initial_rounds"] else curriculum
+            envs, roots = active.sample(cfg["seed"]+step*100003+rank*997)
             deadline = min(cutoff-120,time.time()+cfg["round_seconds"])
             model.eval()
             optimizer.zero_grad(set_to_none=True)
@@ -271,7 +285,7 @@ def main():
             samples = [e for g in groups for e in g["examples"]]
             if len(samples)>trainer.config.max_policy_examples:
                 samples = random.Random(cfg["seed"]+step+rank).sample(samples,trainer.config.max_policy_examples)
-            teachers, teacher_stats = curriculum.teachers(groups,roots,cfg["seed"]+step+rank)
+            teachers, teacher_stats = active.teachers(groups,roots,cfg["seed"]+step+rank)
             phase("jammed_update",round=step,policy_examples=len(samples),teacher_examples=len(teachers))
             updates = [update(model,optimizer,samples,trainer.loss_config,pad_id=tokenizer.pad_token_id)
                        for _ in range(trainer.config.rl_updates)]
@@ -293,7 +307,9 @@ def main():
                 json.dump(dict(round=step,roots=roots,groups=groups,teacher=teacher_stats,teacher_examples=teachers),f,default=json_value)
             trainer.round = step
             metrics = {f"update{i}/{k}":v for i,u in enumerate(updates) for k,v in u.items()}
-            metrics.update({"roots/strict_jammed_fraction":1.,"roots/groups":sum(len(s["roots"]) for s in summaries),
+            if getattr(curriculum, 'strict_jammed_roots', True):
+                metrics['roots/strict_jammed_fraction'] = 1.0
+            metrics.update({"roots/groups":sum(len(s["roots"]) for s in summaries),
                             "roots/improved":sum(s["improved_roots"] for s in summaries),
                             "groups/informative":sum(s["informative_groups"] for s in summaries),
                             "groups/complete":sum(s["complete_groups"] for s in summaries),
@@ -314,7 +330,7 @@ def main():
             if due: probe()
         checkpoint(trainer,tokenizer,out,rank)
         if rank == 0:
-            atomic_json(out/"finished.json",dict(round=trainer.round,reason=reason,finished_at=time.time(),wandb_url=logger.url))
+            atomic_json(out/"finished.json",dict(round=trainer.round,reason=reason,finished_at=time.time(),wandb_url=logger.url if logger is not None else None))
             atomic_json(out/"progress.json",dict(round=trainer.round,status="stopped",reason=reason,time=time.time()))
     except BaseException:
         import traceback

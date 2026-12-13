@@ -17,7 +17,7 @@ hf download seanmamasde/extremal salem_spencer.parquet \
   gemma4_ssset/rules/train.parquet gemma4_ssset/rules/val.parquet \
   gemma4_ssset/roots/train.parquet gemma4_ssset/repairs/train.parquet \
   gemma4_ssset/repair_exclusions.parquet gemma4_ssset/manifest.json --repo-type dataset \
-  --revision 90e281713ce480779ba8de535b71ff68e8cd8a0e --local-dir "$DATA"
+  --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir "$DATA"
 python generate_data.py \
   --witnesses "$DATA/salem_spencer.parquet" \
   --exclusions "$DATA/gemma4_ssset/repair_exclusions.parquet" \

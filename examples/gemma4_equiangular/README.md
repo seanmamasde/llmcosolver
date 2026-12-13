@@ -5,7 +5,7 @@ builds a new row sign by sign, then commits it, removes a line, or stops. The
 angle, ambient dimension, capacity and charged horizon are part of the task.
 An improvement within a fixed-angle search is not a free-angle optimum.
 
-For downloads, the CPU consistency check, SFT merge and GPU evaluation, follow the [inference guide](../../docs/inference.md#equiangular-lines). The [release manifest](release.json) pins both Hub revisions, including the separate evaluation bank.
+For fresh training, the six evaluation revisions and the round-800 checks, see [the geometry guide](../../docs/geometry.md). For downloads, the CPU consistency check, SFT merge and GPU evaluation, follow the [inference guide](../../docs/inference.md#equiangular-lines). The [release manifest](release.json) pins both Hub revisions, including the separate evaluation bank.
 
 The Hub dataset supplies `gemma4_equiangular/sft/` (actions and their
 trajectories) and `gemma4_equiangular/repair_cycles/` (multi-stage teacher
