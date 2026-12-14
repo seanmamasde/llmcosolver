@@ -1,4 +1,46 @@
-# Gemma 4 for kissing numbers
+# Kissing numbers
+
+[All three problems](../../README.md#construction-results) · [Read and check a witness](witnesses/README.md) · [Checksums](witnesses/SHA256SUMS) · [Gemma 4 policies](#two-independent-policies)
+
+## Construction results
+
+Each linked count opens the numerical witness for that dimension. For unit vectors the largest **signed** inner product between distinct vectors must be at most 1/2. More points give a stronger lower bound. The earlier column preserves the comparison used when the result was recorded. A witness establishes feasibility, with no guarantee of optimality or priority.
+
+### Dimensions covered by Cohn
+
+We checked [Henry Cohn's kissing-number table](https://cohn.mit.edu/kissing-numbers/) on **14 December 2026**. Our constructions exceed the listed lower bounds by **32 points in dimension 32** and **4 points in dimension 41**. Dimension 39 ties the table.
+
+| Dimension | Earlier | This work and witness | Gain then | Cohn lower bound | Difference now | Status |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 32 | 352,992 | **[353,024](witnesses/d32.npz)** | +32 | 352,992 | **+32** | Above table |
+| 39 | 834,460 | [834,464](witnesses/d39.npz) | +4 | 834,464 | 0 | Tied |
+| 41 | 1,460,066 | **[1,460,070](witnesses/d41.npz)** | +4 | 1,460,066 | **+4** | Above table |
+
+Cohn cites [A. Kravatskiy](https://github.com/alexlegeartis/KissingNumbers) for 32 and 41, and [P. Carder](https://doi.org/10.5281/zenodo.25144719) for 39. Cite the [MIT archive](https://dspace.mit.edu/handle/1721.1/153312) for the table.
+
+### Dimensions 49-59
+
+Cohn's table ends at 48. The final two columns use [Kravatskiy's results at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history), checked on the same date. All eleven counts exceed that source. Earlier comparisons sometimes incorporated stronger deductions, so both differences are shown. For example, retaining a single tail line of the earlier 50D construction gives 52,431,661 in 49D.
+
+Each dimension file uses the [shared P48p shell](witnesses/p48.npz). Download both files and follow the [reconstruction instructions](witnesses/README.md#dimensions-49-59).
+
+| Dimension | Earlier | This work and witness | Gain then | Kravatskiy | Difference |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 49 | 52,431,661 | [52,432,344](witnesses/d49.npz) | +683 | 52,431,658 | +686 |
+| 50 | 52,462,983 | [52,464,245](witnesses/d50.npz) | +1,262 | 52,462,983 | +1,262 |
+| 51 | 52,509,966 | [52,512,473](witnesses/d51.npz) | +2,507 | 52,509,956 | +2,517 |
+| 52 | 52,603,843 | [52,608,839](witnesses/d52.npz) | +4,996 | 52,603,839 | +5,000 |
+| 53 | 52,728,825 | [52,737,088](witnesses/d53.npz) | +8,263 | 52,728,778 | +8,310 |
+| 54 | 52,978,119 | [53,001,789](witnesses/d54.npz) | +23,670 | 52,978,100 | +23,689 |
+| 55 | 53,396,089 | [53,436,866](witnesses/d55.npz) | +40,777 | 53,396,038 | +40,828 |
+| 56 | 54,268,095 | [54,342,652](witnesses/d56.npz) | +74,557 | 54,267,873 | +74,779 |
+| 57 | 54,767,288 | [54,860,051](witnesses/d57.npz) | +92,763 | 54,766,981 | +93,070 |
+| 58 | 56,282,293 | [56,422,636](witnesses/d58.npz) | +140,343 | 56,281,695 | +140,941 |
+| 59 | 56,969,856 | [57,127,570](witnesses/d59.npz) | +157,714 | 56,969,166 | +158,404 |
+
+## Gemma 4 for kissing numbers
+
+The following instructions cover the training and evaluation examples. The construction tables above include separate research runs. Their witnesses can be checked without loading Gemma.
 
 [Download, verify, train and run inference](../../docs/geometry.md) · [Model](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213) · [Inputs](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213/gemma4_kissing)
 

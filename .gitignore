@@ -19,6 +19,8 @@ datasets/
 *.pt
 *.jsonl.gz
 *.npz
+!examples/gemma4_equiangular/witnesses/*.npz
+!examples/gemma4_kissing/witnesses/*.npz
 *.sqlite*
 artifacts/
 logs/
