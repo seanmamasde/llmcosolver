@@ -8,8 +8,8 @@
 | --- | --- |
 | Search, prompting, training, evaluation or a small reproduction | A pull request in this GitHub repository |
 | Mathematical definition, exact verifier, reference or collector | [extremal on GitHub](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/CONTRIBUTING.md) |
-| Licensed witness shard or teacher split | [Dataset on Hugging Face](https://huggingface.co/datasets/seanmamasde/extremal/tree/publication-review-20261213) |
-| Adapter or compact evaluation | [Salem-Spencer](https://huggingface.co/seanmamasde/gemma4_ssset/tree/publication-review-20261213), [kissing numbers](https://huggingface.co/seanmamasde/gemma4_kissing/tree/publication-review-20261213) or [equiangular lines](https://huggingface.co/seanmamasde/gemma4_equiangular/tree/publication-review-20261213) on Hugging Face |
+| Licensed witness shard or teacher split | [Dataset on Hugging Face](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213) |
+| Adapter or compact evaluation | [Salem-Spencer](https://huggingface.co/rl-bandit-lab/gemma4_ssset/tree/publication-review-20261213), [kissing numbers](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213) or [equiangular lines](https://huggingface.co/rl-bandit-lab/gemma4_equiangular/tree/publication-review-20261213) on Hugging Face |
 
 For a change spanning repositories, cross-link the reviews and state which verifier commit the solver requires. Ask the maintainers for repository access if needed. Do not bypass an access gate by posting the files elsewhere.
 
@@ -43,7 +43,7 @@ After reviewing the file list, use the Hub's **Community** tab to open a pull re
 
 ```bash
 hf auth whoami
-hf upload seanmamasde/gemma4_ssset submission/ eval_results/my-run --repo-type model --create-pr
+hf upload rl-bandit-lab/gemma4_ssset submission/ eval_results/my-run --repo-type model --create-pr
 ```
 
 Change the destination for line results. Use the [dataset procedure](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/CONTRIBUTING.md#hugging-face-review) for witnesses. Share the PR link with the corresponding code review. Download the proposed revision to a fresh location and rerun the checks before requesting acceptance.

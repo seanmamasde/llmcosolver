@@ -5,18 +5,18 @@
     "llmcosolver": "00e6ba82abf1100e3cd72a4fb4eb32a683b632ad"
   },
   "data": {
-    "repo": "seanmamasde/extremal",
+    "repo": "rl-bandit-lab/extremal",
     "repo_type": "dataset",
-    "revision": "d0eec94c432948d4600cc5b861ef46c1f29cf44f",
+    "revision": "a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70",
     "patterns": [
       "equiangular_lines.parquet",
       "gemma4_equiangular/*"
     ]
   },
   "models": {
-    "repo": "seanmamasde/gemma4_equiangular",
+    "repo": "rl-bandit-lab/gemma4_equiangular",
     "repo_type": "model",
-    "revision": "9d0c2f9a90eee612b1922d3951d7adf5fed59152",
+    "revision": "77fcabf43cddcc8ad877e86512fcd82edf40c8af",
     "patterns": [
       "*"
     ]

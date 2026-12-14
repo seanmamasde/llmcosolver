@@ -65,13 +65,13 @@ python -m llmcosolver.inspect_search_trace "$INDEX" --environment-factory llmcos
 
 ## Download data
 
-Get access to the [dataset](https://huggingface.co/datasets/seanmamasde/extremal/tree/publication-review-20261213) and any [SSSet](https://huggingface.co/seanmamasde/gemma4_ssset/tree/publication-review-20261213) or [line adapters](https://huggingface.co/seanmamasde/gemma4_equiangular/tree/publication-review-20261213) you need. The dataset and SSSet repository have manual approval. A token must belong to an account with repository access. On a 401 or 403 check `hf auth whoami`, the repository, its gate and the requested revision. Keep credentials outside config files and Git.
+Sign in with an account that has read access to the private `rl-bandit-lab` [dataset](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213) and the [SSSet](https://huggingface.co/rl-bandit-lab/gemma4_ssset/tree/publication-review-20261213), [kissing](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213) or [line adapters](https://huggingface.co/rl-bandit-lab/gemma4_equiangular/tree/publication-review-20261213) you need. Use the pinned review revisions below. On a 401 or 403 check `hf auth whoami`, organization membership, token permissions and the revision. Keep credentials outside config files and Git.
 
 ```bash
 hf auth login
 export EXTREMAL_DATA_DIR="$PWD/data"
-hf download seanmamasde/extremal salem_spencer.parquet kissing_number.parquet equiangular_lines.parquet \
-  --repo-type dataset --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir "$EXTREMAL_DATA_DIR"
+hf download rl-bandit-lab/extremal salem_spencer.parquet kissing_number.parquet equiangular_lines.parquet \
+  --repo-type dataset --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir "$EXTREMAL_DATA_DIR"
 python - <<'PY'
 from extremal import load_witnesses
 for name in ('salem_spencer', 'kissing_number', 'equiangular_lines'):
@@ -101,11 +101,11 @@ Each policy uses its own action format. Merge the matching supervised adapter in
 The [single-GPU example](../examples/gemma4_ssset/infer.py) uses a menu of legal edits. Choose `n` from 2 through 116. The initial set comes from the primary table for `n-1`.
 
 ```bash
-hf download seanmamasde/gemma4_ssset \
+hf download rl-bandit-lab/gemma4_ssset \
   sft/adapter_config.json sft/adapter_model.safetensors \
   sft/tokenizer.json sft/tokenizer_config.json sft/chat_template.jinja \
   rl/checkpoint-910/adapter_config.json rl/checkpoint-910/adapter_model.safetensors \
-  --revision ed1ba806b5a5d2b3e0ec8fb1256c67492a88efc7 --local-dir assets/ssset
+  --revision 2e68b1a8949dc7ec6525fcb3c8f98819180876cd --local-dir assets/ssset
 python llmcosolver/examples/gemma4_ssset/infer.py --base "$BASE" --adapters assets/ssset \
   --checkpoint 910 --n 9 --expansions 8 --seed 17 --out runs/ssset-model.json
 ```
@@ -114,7 +114,7 @@ This short evaluation uses menu IDs and disables synthetic additions and removal
 
 ## Kissing numbers
 
-Start with [the released kissing model](https://huggingface.co/seanmamasde/gemma4_kissing/tree/publication-review-20261213). The [geometry walkthrough](geometry.md) covers downloading the Gram and exchange adapters, replaying the saved cases, inference with the correct SFT merge, and training. Use Gram round 700 for the archived low-dimensional evaluation and exchange round 48 for patch decisions. The latest available rounds are 733 and 49 respectively.
+Start with [the released kissing model](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213). The [geometry walkthrough](geometry.md) covers downloading the Gram and exchange adapters, replaying the saved cases, inference with the correct SFT merge, and training. Use Gram round 700 for the archived low-dimensional evaluation and exchange round 48 for patch decisions. The latest available rounds are 733 and 49 respectively.
 
 The optional baseline below uses the untuned local base with a different grammar. It generates an entire Gram row at once. An untuned base may emit invalid actions. Only pass `--adapter` here for your own compatible full-row policy.
 
@@ -161,10 +161,10 @@ Inspect `runs/eql-625/manifest.json` for cases and budgets, `probes/` for saved 
 If you already downloaded the evaluation bundle, skip the two downloads below. For a new run set `RESULTS=runs/eql-625/probes/slot0.json` in place of the archived path. The master manifest supplies the exact dimension and angle for each case.
 
 ```bash
-hf download seanmamasde/gemma4_equiangular eval_results/round-625.json \
-  --revision 9d0c2f9a90eee612b1922d3951d7adf5fed59152 --local-dir assets/eql/models
-hf download seanmamasde/extremal gemma4_equiangular/probes/master.json --repo-type dataset \
-  --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir assets/eql/data
+hf download rl-bandit-lab/gemma4_equiangular eval_results/round-625.json \
+  --revision 77fcabf43cddcc8ad877e86512fcd82edf40c8af --local-dir assets/eql/models
+hf download rl-bandit-lab/extremal gemma4_equiangular/probes/master.json --repo-type dataset \
+  --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir assets/eql/data
 RESULTS=assets/eql/models/eval_results/round-625.json
 python - "$RESULTS" <<'PY'
 import json, sys

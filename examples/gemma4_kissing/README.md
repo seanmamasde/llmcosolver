@@ -1,6 +1,6 @@
 # Gemma 4 for kissing numbers
 
-[Download, verify, train and run inference](../../docs/geometry.md) · [Model](https://huggingface.co/seanmamasde/gemma4_kissing/tree/publication-review-20261213) · [Inputs](https://huggingface.co/datasets/seanmamasde/extremal/tree/publication-review-20261213/gemma4_kissing)
+[Download, verify, train and run inference](../../docs/geometry.md) · [Model](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213) · [Inputs](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213/gemma4_kissing)
 
 ## Two independent policies
 

@@ -9,9 +9,9 @@ The full downloads below use about 13 GB before the pretrained model and scratch
 ```bash
 hf auth login
 export EXTREMAL_DATA_DIR="$PWD/data"
-hf download seanmamasde/extremal --repo-type dataset --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir data
-hf download seanmamasde/gemma4_kissing --revision 6f61d7bc28e2582cea5e7e1ae0050132c107a5d2 --local-dir assets/kissing
-hf download seanmamasde/gemma4_equiangular --revision 9d0c2f9a90eee612b1922d3951d7adf5fed59152 --local-dir assets/lines
+hf download rl-bandit-lab/extremal --repo-type dataset --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir data
+hf download rl-bandit-lab/gemma4_kissing --revision 0e0efb868eb62ee2fb5f31c4fcc0e2761337e9cb --local-dir assets/kissing
+hf download rl-bandit-lab/gemma4_equiangular --revision 77fcabf43cddcc8ad877e86512fcd82edf40c8af --local-dir assets/lines
 (cd data && sha256sum -c SHA256SUMS)
 (cd assets/kissing && sha256sum -c SHA256SUMS)
 (cd assets/lines && sha256sum -c SHA256SUMS)
@@ -77,4 +77,4 @@ Monitor `tail -f runs/gram-rl/metrics.jsonl`. Check `groups/complete`, `groups/i
 
 ## Additional data
 
-[Regenerate the kissing inputs](../examples/gemma4_kissing/README.md) from `gemma4_kissing/sources/` and the exchange stocks. For lines, `prepare_jammed_data.py` takes `old-data/`, `corpus/equiangular_lines.jsonl` and `sources/papers/witnesses.jsonl`. `prepare_repair_cycles.py` takes the first teacher bank and the round-540 probe manifest. Preserve the source splits and use fresh destinations. The `extensions/` archives are optional data for new experiments. See the [source and reuse notes](https://huggingface.co/datasets/seanmamasde/extremal/blob/publication-review-20261213/SOURCES.md). Never include downloaded payloads in a GitHub contribution.
+[Regenerate the kissing inputs](../examples/gemma4_kissing/README.md) from `gemma4_kissing/sources/` and the exchange stocks. For lines, `prepare_jammed_data.py` takes `old-data/`, `corpus/equiangular_lines.jsonl` and `sources/papers/witnesses.jsonl`. `prepare_repair_cycles.py` takes the first teacher bank and the round-540 probe manifest. Preserve the source splits and use fresh destinations. The `extensions/` archives are optional data for new experiments. See the [source and reuse notes](https://huggingface.co/datasets/rl-bandit-lab/extremal/blob/publication-review-20261213/SOURCES.md). Never include downloaded payloads in a GitHub contribution.

@@ -15,7 +15,7 @@ for the SFT data. Keep the two partitions and source geometry IDs intact.
 Use `python -m llmcosolver.supervised_sft --help` for the config entry point.
 
 `run_sft.py`, `run_rl.py` and `run_jammed.py` are launchers for an existing
-allocation. The [review dataset](https://huggingface.co/datasets/seanmamasde/extremal/tree/publication-review-20261213/gemma4_equiangular/probes) includes the probe bank for the historical RL evaluator. You can also [verify the saved results on CPU](../../docs/inference.md#equiangular-certificates).
+allocation. The [review dataset](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213/gemma4_equiangular/probes) includes the probe bank for the historical RL evaluator. You can also [verify the saved results on CPU](../../docs/inference.md#equiangular-certificates).
 Install the GPU stack from `requirements-gpu.txt` in a new environment on a
 CUDA 13-compatible host. The updated stack is not a bitwise replay of the
 historical CUDA 12.9 experiment.

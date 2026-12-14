@@ -39,7 +39,7 @@ torchrun --standalone --nproc_per_node=8 -m gemma4_ssset rl \
 
 Use `gemma4-ssset eval --help` for evaluation options. Checkpoint, output and
 seed paths must point to your own files. The published
-[adapters](https://huggingface.co/seanmamasde/gemma4_ssset) are separate from
+[adapters](https://huggingface.co/rl-bandit-lab/gemma4_ssset/tree/publication-review-20261213) are separate from
 the dataset. Merge the SFT adapter into the pinned raw base before using RL adapters.
 
 ## Resume a published checkpoint
@@ -49,7 +49,7 @@ Run from this directory with the [base model and data](../../docs/inference.md) 
 ```bash
 export M="$PWD/../../../assets/ssset"
 export STEP=1060
-hf download seanmamasde/gemma4_ssset --revision ed1ba806b5a5d2b3e0ec8fb1256c67492a88efc7 --local-dir "$M"
+hf download rl-bandit-lab/gemma4_ssset --revision 2e68b1a8949dc7ec6525fcb3c8f98819180876cd --local-dir "$M"
 (cd "$M" && sha256sum -c SHA256SUMS)
 REF=$(mktemp -d /tmp/ssset.XXXXXXXX)
 python infer.py --base "$BASE_MODEL" --adapters "$M" --merge-out "$REF/merged"

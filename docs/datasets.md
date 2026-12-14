@@ -1,6 +1,6 @@
 # Data for a search or training run
 
-Use [the download steps](inference.md#download-data) to set `EXTREMAL_DATA_DIR` to a directory outside the code checkouts. [The Hub inventory](https://huggingface.co/datasets/seanmamasde/extremal/tree/d0eec94c432948d4600cc5b861ef46c1f29cf44f) contains three primary tables and separate training and evaluation files. The [verifier guide](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/docs/verification.md) explains the exact checks.
+Use [the download steps](inference.md#download-data) to set `EXTREMAL_DATA_DIR` to a directory outside the code checkouts. [The Hub inventory](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70) contains three primary tables and separate training and evaluation files. The [verifier guide](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/docs/verification.md) explains the exact checks.
 
 | Task | Primary file | Optional files |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 # Offline training datasets
 
-The published data requires approval at
-[seanmamasde/extremal](https://huggingface.co/datasets/seanmamasde/extremal).
+The data is in the private organization dataset
+[rl-bandit-lab/extremal](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213).
 `generate_data.py` is this example's CPU generation entry point; the reusable
 implementation is `llmcosolver.ssset.data.training`.
 
@@ -13,11 +13,11 @@ Use an approved account to fetch the primary table and offline data. Point `DATA
 ```bash
 python -m pip install -e '../../../extremal[data]' -e ../.. -e '.[data]'
 export DATA="$PWD/../../../data"
-hf download seanmamasde/extremal salem_spencer.parquet \
+hf download rl-bandit-lab/extremal salem_spencer.parquet \
   gemma4_ssset/rules/train.parquet gemma4_ssset/rules/val.parquet \
   gemma4_ssset/roots/train.parquet gemma4_ssset/repairs/train.parquet \
   gemma4_ssset/repair_exclusions.parquet gemma4_ssset/manifest.json --repo-type dataset \
-  --revision d0eec94c432948d4600cc5b861ef46c1f29cf44f --local-dir "$DATA"
+  --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir "$DATA"
 python generate_data.py \
   --witnesses "$DATA/salem_spencer.parquet" \
   --exclusions "$DATA/gemma4_ssset/repair_exclusions.parquet" \
@@ -52,9 +52,9 @@ All paths below are relative to the HF dataset repository.
 ```python
 from datasets import load_dataset
 
-rules = load_dataset("seanmamasde/extremal", "gemma4_ssset_rules", split="train")
-roots = load_dataset("seanmamasde/extremal", "gemma4_ssset_roots", split="train")
-repairs = load_dataset("seanmamasde/extremal", "gemma4_ssset_repairs", split="train")
+rules = load_dataset("rl-bandit-lab/extremal", "gemma4_ssset_rules", split="train", revision="publication-review-20261213")
+roots = load_dataset("rl-bandit-lab/extremal", "gemma4_ssset_roots", split="train", revision="publication-review-20261213")
+repairs = load_dataset("rl-bandit-lab/extremal", "gemma4_ssset_repairs", split="train", revision="publication-review-20261213")
 ```
 
 Generation writes these same relative subpaths under `--out`, plus a

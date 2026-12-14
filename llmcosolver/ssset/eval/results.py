@@ -136,7 +136,8 @@ def publish(directory, repo_id, message, path_in_repo="eval_results"):
 
     if not get_token():
         raise RuntimeError("HF authentication pending")
-    return HfApi().upload_folder(repo_id=repo_id, repo_type="model", revision="main",
+    review = repo_id == "rl-bandit-lab/gemma4_ssset"
+    return HfApi().upload_folder(repo_id=repo_id, repo_type="model", revision="main", create_pr=review,
                                 folder_path=str(directory), path_in_repo=path_in_repo,
                                 commit_message=message, ignore_patterns=["*.tmp", "*.lock"])
 
@@ -149,7 +150,7 @@ def main():
     merge.add_argument("--out", type=Path, required=True)
     upload = commands.add_parser("publish")
     upload.add_argument("--out", type=Path, required=True)
-    upload.add_argument("--repo", default="seanmamasde/gemma4_ssset")
+    upload.add_argument("--repo", default="rl-bandit-lab/gemma4_ssset")
     upload.add_argument("--message", default="Update validated SSSet evaluation results")
     upload.add_argument("--path-in-repo", default="eval_results")
     args = parser.parse_args()

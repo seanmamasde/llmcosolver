@@ -6,6 +6,17 @@ from llmcosolver.ssset.eval.results import checked, collect_runs, export, load_b
 from llmcosolver.ssset.eval.refine import stage_plan
 
 
+def test_organization_publication_opens_review(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from llmcosolver.ssset.eval.results import publish
+
+    api = SimpleNamespace(upload_folder=lambda **kw: kw)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(HfApi=lambda: api, get_token=lambda: True))
+    assert publish("results", "rl-bandit-lab/gemma4_ssset", "review")["create_pr"]
+    assert not publish("results", "example/custom", "update")["create_pr"]
+
+
 def test_max_size_union_never_regresses_and_rejects_invalid_sets():
     a, b = [1, 2, 4], [1, 3, 4]
     assert merge_best(4, [a], [b, a, [1]]) == [tuple(a), tuple(b)]
