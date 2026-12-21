@@ -4,18 +4,21 @@
 
 ## Construction results
 
-The table covers **292 dimensions**. Select a count in **This work** to open its exact witness. A set of lines in real dimension $d$ has common absolute cosine $\alpha$ when the absolute inner product between distinct unit representatives is $\alpha$. Larger sets give stronger lower bounds.
+The table covers **293 dimensions**. Select a count in **This work** to open its exact witness. A set of lines in real dimension $d$ has common absolute cosine $\alpha$ when the absolute inner product between distinct unit representatives is $\alpha$. Larger sets give stronger lower bounds.
 
-**Dimension 68.** The historical 344-line comparison comes from the [Taylor construction](https://arxiv.org/html/1801.04502v2#S3.SS1) of rank 43 embedded in 68 dimensions. The [378-line witness](witnesses/d68.npz) uses a [finite-plane construction](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/extremal/problems/equiangular_lines/README.md#plane-construction) at cosine 1/9. A separate [344 to 348 extension](witnesses/d68-extension.npz) adds four lines to a different 344-line parent at 1/9. Its first 344 rows give that parent. These two examples count as one dimension.
+**Dimensions 67 and 68.** The historical comparison embeds the rank-43 [Taylor construction](https://arxiv.org/html/1801.04502v2#S3.SS1) at absolute cosine 1/7. The [364-line](witnesses/d67.npz) and [378-line](witnesses/d68.npz) witnesses use a [finite-plane construction](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/extremal/problems/equiangular_lines/README.md#plane-construction) at 1/9. The 364 lines form the last-coordinate-zero section of the 378. A separate [348-line example](witnesses/d68-extension.npz) adds four lines to a [rank-68, 344-line parent](witnesses/d68-parent.npz) at 1/9. The table counts dimension 68 once.
+
+[Coordinate search and starting witnesses for every dimension from 55 to 68](COORDINATES.md)
 
 The other 291 rows preserve the project's recorded comparisons. They include direct deductions and embeddings as well as published constructions. See [Greaves, Koolen, Munemasa and Szollosi](https://arxiv.org/html/1403.2155v3#S2) for background on the large families. The gains below use the historical comparisons. They do not establish current worldwide priority.
 
-[68-320](#dimensions-68-320) · [1056-1099](#dimensions-1056-1099) · [1100-1199](#dimensions-1100-1199) · [1200-1267](#dimensions-1200-1267) · [4360-4432](#dimensions-4360-4432) · [4689-4708](#dimensions-4689-4708)
+[67-320](#dimensions-67-320) · [1056-1099](#dimensions-1056-1099) · [1100-1199](#dimensions-1100-1199) · [1200-1267](#dimensions-1200-1267) · [4360-4432](#dimensions-4360-4432) · [4689-4708](#dimensions-4689-4708)
 
-### Dimensions 68-320
+### Dimensions 67-320
 
 | Dimension | Earlier lines | This work and witness | Gain | Absolute cosine |
 | ---: | ---: | ---: | ---: | ---: |
+| 67 | 344 | [364](witnesses/d67.npz) | +20 | 1/9 |
 | 68 | 344 | [378](witnesses/d68.npz) | +34 | 1/9 |
 | 69 | 400 | [406](witnesses/d69.npz) | +6 | 1/9 |
 | 70 | 455 | [460](witnesses/d70.npz) | +5 | 1/9 |

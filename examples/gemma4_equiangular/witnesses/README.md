@@ -2,17 +2,17 @@
 
 [Comparison table](../README.md#construction-results) · [Checker](../verify_witness.py) · [SHA-256 manifest](SHA256SUMS)
 
-Each `dN.npz` describes one set of real lines in at most N dimensions. The table links one file per dimension. The [second example in 68D](d68-extension.npz) preserves the order of the 344-line input followed by its four additions. Select **Download raw file** in GitHub or use a checkout of the review branch. No model, data token or original search log is required.
+Each `dN.npz` describes one set of real lines in at most N dimensions. The [55-68D starting systems](../COORDINATES.md) include Taylor embeddings at dimensions 55 through 66 and the plane systems in 67 and 68. Only dimensions with an increase over the historical comparison appear in the main table. The [second example in 68D](d68-extension.npz) preserves the order of the 344-line input followed by its four additions. Select **Download raw file** in GitHub or use a checkout of the review branch. No model, data token or original search log is required.
 
 From the solver checkout with the [paired packages installed](../../../docs/inference.md#install-both-packages), run
 
 ```bash
 cd examples/gemma4_equiangular
 (cd witnesses && sha256sum -c SHA256SUMS)
-python verify_witness.py witnesses/d68.npz witnesses/d68-extension.npz witnesses/d4708.npz
+python verify_witness.py witnesses/d67.npz witnesses/d68.npz witnesses/d68-extension.npz witnesses/d4708.npz
 ```
 
-Expect 378 lines at 1/9, 348 at 1/9 and 2,510,859 at 1/65. The checksum command covers the whole directory. Use `python verify_witness.py witnesses/d*.npz` for every construction on a compute host. Leave Python assertions enabled.
+Expect 364, 378 and 348 lines at 1/9 followed by 2,510,859 at 1/65. The checksum command covers the whole directory. Use `python verify_witness.py witnesses/d*.npz` for every construction on a compute host. Leave Python assertions enabled.
 
 ## Explicit coordinates
 

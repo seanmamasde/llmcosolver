@@ -136,6 +136,8 @@ For training data, the [kissing example](../examples/gemma4_kissing/README.md) r
 
 ## Equiangular lines
 
+For whole-line ADD and REMOVE menus in dimensions 55 through 68, see the [coordinate guide](../examples/gemma4_equiangular/COORDINATES.md). It includes the 344 to 348 example, per-dimension inputs and a separate coordinate adapter. The sign policy below uses a different action space.
+
 Use the [release manifest](../examples/gemma4_equiangular/release.json). The `code` field records historical experiment commits. The `data` and `models` pins select the review snapshots. `download` fetches the full evaluation bundle, including the archived training state. The evaluator checks file hashes and does not load the optimizer. The following command verifies the 52 fixed held-out cases from 26 unique roots on CPU.
 
 ```bash

@@ -6,13 +6,13 @@ LLMCoSolver explores trees of feasible edits using language models and [extremal
 
 ## Construction results
 
-Select a problem to see its full table or an example value to open the witness. The three tables cover **978 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
+Select a problem to see its full table or an example value to open the witness. The three tables cover **979 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
 
 | Results and witnesses | Entries | Example | Earlier comparison | This work | Change |
 | --- | ---: | --- | ---: | ---: | ---: |
 | [Salem-Spencer sets](examples/gemma4_ssset/README.md#construction-results) | 672 | 886 integers | 21,788 | [20,303](examples/gemma4_ssset/witnesses/k886.json) | 1,485 fewer positions |
 | [Kissing numbers](examples/gemma4_kissing/README.md#construction-results) | 14 | Dimension 32 | 352,992 | [353,024](examples/gemma4_kissing/witnesses/d32.npz) | +32 points |
-| [Equiangular lines](examples/gemma4_equiangular/README.md#construction-results) | 292 | Dimension 68 | 344 | [378](examples/gemma4_equiangular/witnesses/d68.npz) | +34 lines |
+| [Equiangular lines](examples/gemma4_equiangular/README.md#construction-results) | 293 | Dimension 68 | 344 | [378](examples/gemma4_equiangular/witnesses/d68.npz) | +34 lines |
 
 For sets, smaller inclusive width is better at fixed cardinality. For points and lines, larger cardinality is better at fixed dimension. These are attainable constructions. Priority and optimality require separate evidence.
 

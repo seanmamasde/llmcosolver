@@ -13,7 +13,7 @@ from extremal.problems.salem_spencer.verifier import verify
 EXAMPLES = Path(__file__).parents[1] / 'examples'
 
 
-@pytest.mark.parametrize('problem,total', [('ssset', 672), ('kissing', 14), ('equiangular', 292)])
+@pytest.mark.parametrize('problem,total', [('ssset', 672), ('kissing', 14), ('equiangular', 293)])
 def test_links_and_objectives(problem, total):
     folder = EXAMPLES / ('gemma4_' + problem)
     text = (folder / 'README.md').read_text()
@@ -51,6 +51,7 @@ def test_geometry_examples(monkeypatch, tmp_path):
     points = importlib.import_module('verify_points')
     p48 = importlib.import_module('p48')
     folder = EXAMPLES / 'gemma4_equiangular/witnesses'
+    assert lines.verify(folder / 'd67.npz') == (67, 364, 9)
     assert lines.verify(folder / 'd68.npz') == (68, 378, 9)
     assert lines.verify(folder / 'd68-extension.npz') == (68, 348, 9)
     assert lines.verify(folder / 'd1057.npz') == (1057, 34831, 33)
