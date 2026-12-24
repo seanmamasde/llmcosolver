@@ -62,6 +62,10 @@ def repack_witness(source, path):
         ):
             raise ValueError('unexpected witness fields')
         arrays = {k: z[k] for k in z.files}
+    if 'points' in arrays and arrays['points'].ndim != 2:
+        from extremal.certificates import integer_coordinates
+
+        integer_coordinates(arrays)
     if 'local' in arrays:
         from extremal.certificates import compact_shell
 
@@ -94,7 +98,8 @@ def export_result(document, path, *, problem=None, dimension=None, pool=None):
     if 'witness' in row:
         solution, size = row['witness'], row['best']
     else:
-        solution, size = row['solution'], row.get('best_objective', row.get('best_size'))
+        solution = row['solution']
+        size = row.get('best_objective', row.get('best_size', row.get('objective')))
     if type(size) is not int or size < 1:
         raise ValueError('invalid recorded objective')
     data = solution if isinstance(solution, dict) else {}

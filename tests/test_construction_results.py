@@ -1,23 +1,21 @@
 """Small offline checks for the tables, the encodings and rejection of bad witnesses."""
 import importlib
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
-
 from extremal.problems.salem_spencer.verifier import verify
-
 
 EXAMPLES = Path(__file__).parents[1] / 'examples'
 
 
-@pytest.mark.parametrize('problem,total', [('ssset', 672), ('kissing', 14), ('equiangular', 293)])
+@pytest.mark.parametrize('problem,total', [('ssset', 672), ('kissing', 22), ('equiangular', 293)])
 def test_links_and_objectives(problem, total):
     folder = EXAMPLES / ('gemma4_' + problem)
     text = (folder / 'README.md').read_text()
-    rows = re.findall(r'^\| (\d+) \| ([\d,]+) \| (?:\*\*)?\[([\d,]+)\]\((witnesses/[^)]+)\)(?:\*\*)? \| ([+,\d]+) \|', text, re.M)
+    rows = re.findall(r'^\| (\d+) \| ([\d,]+) \| (?:\*\*)?\[([\d,]+)\]\((witnesses/[^)]+)\)(?:\*\*)? \| ([+,\d]+) \|', text, re.MULTILINE)
     assert len(rows) == total == len({r[0] for r in rows})
     assert len({r[3] for r in rows}) == total
     if problem == 'kissing':
@@ -25,7 +23,10 @@ def test_links_and_objectives(problem, total):
         for line in text.splitlines():
             if line.startswith('| ') and '(witnesses/d' in line:
                 fields = line.split('|')
-                assert int(fields[6].replace('*', '').replace(',', '')) >= 0
+                if int(fields[1]) >= 49:
+                    assert int(fields[6].replace(',', '')) >= 0
+                else:
+                    assert re.fullmatch(r'\d{1,2} [A-Z][a-z]{2} \d{4}', fields[5].strip())
     for key, previous, current, link, gain in rows:
         i, old, n, delta = (int(v.replace(',', '')) for v in (key, previous, current, gain))
         assert delta == (old - n if problem == 'ssset' else n - old) > 0
@@ -40,6 +41,11 @@ def test_links_and_objectives(problem, total):
                 assert int(z['dimension']) == i
                 if 'count' in z:
                     assert int(z['count']) == n
+                elif problem == 'kissing':
+                    key = 'a' if 'a' in z else 'points'
+                    assert z[key].shape == ((n, i, 4) if i == 25 else (n, i))
+                    if i == 33:
+                        assert key == 'a' and z['b'].shape == (n, i) and int(z['r']) == 2
     if problem == 'ssset':
         assert verify(row['A'], n)[:2] == (True, i)
 

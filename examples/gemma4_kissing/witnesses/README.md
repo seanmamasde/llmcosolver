@@ -4,7 +4,7 @@
 
 The table links one result file per dimension. Use **Download raw file** on GitHub or a checkout of `main`. All numerical arrays use integer storage and load with `numpy.load(path, allow_pickle=False)`. The examples below run from `examples/gemma4_kissing` after [installing the paired packages](../../../docs/inference.md#install-both-packages). No weights or training data are needed. Run large checks on a compute host with Python assertions enabled.
 
-## Explicit points in dimensions 32, 39 and 41
+## Explicit points in dimensions 25 and 32-41
 
 Open the dimension file directly. For instance, to inspect the 32D construction, run
 
@@ -20,10 +20,29 @@ Expect `(353024, 32) (32, 32) 32`. For integer rows $x,y$ and matrix `metric` $G
 
 ```bash
 (cd witnesses && sha256sum -c SHA256SUMS)
-python verify_points.py witnesses/d32.npz witnesses/d41.npz
+python verify_points.py witnesses/d25.npz witnesses/d33.npz witnesses/d39.npz
 ```
 
-The first command checks all files against the release hashes. The second checks every pair for the two results exceeding Cohn's table. Add `witnesses/d39.npz` to check the tied result as well. The checker groups points by squared norm and bounds every integer partial sum before multiplying blocks. Checking the 41D file requires more than a trillion pair comparisons.
+The first command checks all files against the release hashes. The second checks every pair for each supplied file and prints the filename, dimension, number of points and pair count. The checker works in blocks and bounds integer partial sums before matrix multiplication. Checking the 41D file requires more than a trillion pair comparisons. For 39D, normalize the 447,764 rows of squared norm 32 and the 393,216 rows of squared norm 1,440 separately.
+
+### Wide integer points
+
+`d25.npz` stores 197,600 directions. Its `points` array has shape `(197600, 25, 4)` and signed 64-bit entries. Each coordinate has four signed digits in order of increasing significance. The value is $\sum_{k=0}^3 p_k 2^{62k}$. Nonzero digits share one sign. `metric` is the identity. The same loader handles ordinary integer matrices.
+
+```python
+import numpy as np
+from extremal.certificates import unpack_points
+
+with np.load('witnesses/d25.npz', allow_pickle=False) as z:
+    points = unpack_points(z['points'])
+    assert points.shape == (197600, 25)
+```
+
+The wide checker uses integer bounds for scaled coordinates. It checks close pairs with Python integers, including any equality that the bounds leave undecided. The file contains no pickled objects. No conversion step is needed.
+
+### Quadratic points
+
+`d33.npz` stores `dimension`, `a`, `b` and `r`. Each point is a row of $a+b\sqrt{r}$ with $r=2$. Both coefficient matrices have shape `(375736, 33)`. Squared norms are exactly 128. The checker bounds the sign of each quadratic expression using its algebraic conjugate. It preserves the equality case exactly.
 
 ## Dimensions 49-59
 

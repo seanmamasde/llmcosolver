@@ -55,9 +55,39 @@ INDEX=$(python -c 'import json; print(json.load(open("runs/gram.json"))["trace"]
 python -m llmcosolver.inspect_search_trace "$INDEX" --environment-factory llmcosolver.kissing_gram:environment
 ```
 
+## Local exchanges on explicit points
+
+For a large integer witness, keep the exterior in coordinates. Use `--exchange-case STOCK.npz PATCH.json` in place of `--case` with `exchange infer`. This accepts ordinary and wide integer points, including [the 25D file](../examples/gemma4_kissing/witnesses/d25.npz). The stock must have one coordinate per ambient axis. Keep the pinned model and data paths for the exchange adapter.
+
+`released` lists distinct, zero-based rows to make editable. `candidates` contains integer directions in the same metric. The solver checks the exterior, filters alternatives against it and creates a Gram matrix only for the local choices. `PLACE` and `DROP` keep their existing meaning. The reported size includes the fixed exterior. The exporter restores it from the same stock and checks the complete solution.
+
+This small example constructs an input for the model command below. `circle_candidates` takes equal-length Euclidean endpoints, a shared zero axis and exact rational parameters. It returns integer representatives on the circle through the endpoints in the plane of their difference and the free axis. Keep the input scale of the endpoints when specifying parameters. Each parameter supplies one alternative. The caller chooses which points to release and which parameters to try.
+
+```bash
+mkdir -p runs
+python - <<'PY'
+import json
+from extremal import get_problem
+from llmcosolver import export_witness
+from llmcosolver.pools import circle_candidates
+u, v = [1, 0, 0, 0], [0, 1, 0, 0]
+export_witness('runs/stock.npz', get_problem('kissing_number', dimension=4), [u, v, [0, 0, 0, 1]])
+patch = {'released': [0, 1], 'candidates': list(circle_candidates(u, v, 2, ['1', '-1']))}
+with open('runs/patch.json', 'x') as f:
+    json.dump(patch, f)
+PY
+python llmcosolver/examples/geometry_policy.py exchange infer \
+  --models assets/kissing/exchange --data data/gemma4_kissing/exchange \
+  --base "$BASE" --scratch "$(mktemp -d /tmp/exchange.XXXXXXXX)" --checkpoint 48 \
+  --exchange-case runs/stock.npz runs/patch.json --expansions 8 \
+  --out runs/local.json --witness runs/local.npz
+```
+
+The local menu is finite. A large stock still requires a full pair check on a compute host. Loading an existing witness or checking a local exchange does not establish the history of the construction.
+
 ## Export a witness
 
-Use matching checkouts of both repositories. A fresh `.npz` path keeps the mathematical certificate separate from the JSON report and the tree. These commands use small CPU examples and run from the parent of the checkouts.
+Use matching checkouts of both repositories. The wide integer and local exchange examples use [extremal fd420b8](https://github.com/seanmamasde/extremal/commit/fd420b85b662535bf02b478ec19558704b72792a). A fresh `.npz` path keeps the mathematical certificate separate from the JSON report and the tree. These commands use small CPU examples and run from the parent of the checkouts.
 
 ```bash
 mkdir -p runs
@@ -81,7 +111,7 @@ python -m llmcosolver export-witness --input llmcosolver/examples/gemma4_kissing
   --output runs/d54.npz
 ```
 
-JSON export checks the solution and objective. Integer coordinates use `points`, `metric` and `dimension`. Equiangular lines also carry `cosine_denominator` and `equations` for redundant axes. Rational Gram and reciprocal-angle Seidel matrices use a basis with its exact inverse Gram metric. This line format requires a fixed cosine `1/q` with an integer `q > 1`. Other angles, empty solutions and coordinates that cannot fit signed 64-bit storage are rejected. The quadratic kissing format stores `a`, `b`, `r` and `dimension`, with directions `a + b*sqrt(r)`. No model ID, seed, prompt, log or source path enters these arrays.
+JSON export checks the solution and objective. Integer coordinates use `points`, `metric` and `dimension`. Equiangular lines also carry `cosine_denominator` and `equations` for redundant axes. Rational Gram and reciprocal-angle Seidel matrices use a basis with its exact inverse Gram metric. This line format requires a fixed cosine `1/q` with an integer `q > 1`. Other angles and empty solutions are rejected. When integer kissing directions exceed signed 64-bit storage the exporter uses four signed base-2^62 digits per coordinate, up to 248 magnitude bits. `verify_points.py` reads these directly. The [format guide](../examples/gemma4_kissing/witnesses/README.md#wide-integer-points) shows how to load them in Python. Metrics and line coordinates must fit signed 64-bit storage. The quadratic kissing format stores `a`, `b`, `r` and `dimension`, with directions `a + b*sqrt(r)`. No model ID, seed, prompt, log or source path enters these arrays.
 
 An NPZ input repacks a previously checked certificate, including the [factored line](../examples/gemma4_equiangular/witnesses/README.md) and [P48p](../examples/gemma4_kissing/witnesses/README.md) formats. This checks the field list, integer storage and round trip. It does not validate the geometry or establish how the construction was obtained. Keep the shared shell with its dimension files. Use the corresponding checker and retain attribution, scope and run records separately.
 

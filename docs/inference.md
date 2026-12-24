@@ -80,7 +80,7 @@ for name in ('salem_spencer', 'kissing_number', 'equiangular_lines'):
 PY
 ```
 
-You may omit unused filenames and their corresponding loop entries. This verifies one witness per table. The [verifier guide](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/docs/verification.md) covers checking the full corpus. The CPU controls use built-in environments. Downloading a table does not silently change a search root.
+You may omit unused filenames and their corresponding loop entries. This verifies one witness per table. The [verifier guide](https://github.com/seanmamasde/extremal/blob/main/docs/verification.md) covers checking the full corpus. The CPU controls use built-in environments. Downloading a table does not silently change a search root.
 
 ## Model setup
 
@@ -116,7 +116,7 @@ This short evaluation uses menu IDs and disables synthetic additions and removal
 
 Start with [the released kissing model](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213). The [geometry walkthrough](geometry.md) covers downloading the Gram and exchange adapters, replaying the saved cases, inference with the correct SFT merge, and training. Use Gram round 700 for the archived low-dimensional evaluation and exchange round 48 for patch decisions. The latest available rounds are 733 and 49 respectively.
 
-The optional baseline below uses the untuned local base with a different grammar. It generates an entire Gram row at once. An untuned base may emit invalid actions. Only pass `--adapter` here for your own compatible full-row policy.
+The optional baseline below uses the untuned local base with a different grammar. It generates an entire Gram row at once. Each reduced rational entry may contain up to 512 characters, including the sign and slash. The whole row must fit the configured token budget. An untuned base may emit invalid actions. Only pass `--adapter` here for your own compatible full-row policy.
 
 ```bash
 llmcosolver search --problem kissing_number --mode gram --dimension 3 --max-points 12 \

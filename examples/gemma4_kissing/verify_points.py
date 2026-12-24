@@ -1,11 +1,17 @@
 """Exact signed pair checks for integer or quadratic kissing witnesses."""
+import sys
 from math import isqrt
 from pathlib import Path
-import sys
 
 import numpy as np
 from extremal import get_problem
+from extremal.certificates import integer_coordinates
 from extremal.exact import psd_rank
+from extremal.problems.kissing_number.blocks import (
+    bounded_pairs,
+    quadratic_blocks,
+    wide_compatible,
+)
 
 
 def verify(path):
@@ -19,15 +25,20 @@ def verify(path):
             assert r.ndim == 0 and all(v.dtype.kind == 'i' for v in (z['dimension'], a, b, r))
             assert len(a) and a.shape == b.shape == (len(a), d)
             problem = get_problem('kissing_number', dimension=d, radicand=int(r))
-            assert problem.verify(np.hstack((a, b)).tolist())
+            valid = quadratic_blocks(a, b, int(r))
+            if valid is None:
+                valid = problem.verify(np.hstack((a, b)).tolist())
+            if not valid:
+                raise ValueError('Invalid quadratic directions')
             return d, len(a), len(a) * (len(a) - 1) // 2
-        if set(z.files) != {'dimension', 'points', 'metric'}:
-            raise ValueError('expected explicit points or quadratic coordinates. Use p48.py for shell files')
-        assert z['dimension'].dtype.kind == 'i'
-        x, g = z['points'], z['metric']
-    assert d >= 1 and x.ndim == 2 and len(x) and g.shape == (x.shape[1], x.shape[1])
-    assert x.dtype.kind == g.dtype.kind == 'i'
-    if (d > 41 or x.shape[1] != d or x.min() < -1000 or x.max() > 1000
+        if 'count' in z:
+            raise ValueError('Use p48.py for shell files')
+        d, x, g = integer_coordinates(z)
+    if x.dtype.kind == 'O' and x.shape[1] == d and np.array_equal(g, np.eye(d, dtype=int)):
+        if not wide_compatible(x.tolist()):
+            raise ValueError('Invalid wide integer directions')
+        return d, len(x), len(x) * (len(x) - 1) // 2
+    if (x.dtype.kind == 'O' or d > 41 or x.shape[1] != d or x.min() < -1000 or x.max() > 1000
             or g.min() < -100 or g.max() > 100):
         problem = get_problem('kissing_number', dimension=d, metric=g.tolist())
         assert problem.verify(x.tolist())
@@ -48,18 +59,10 @@ def verify(path):
             # Products and every partial sum are integers within the chosen mantissa.
             assert d * u * v < 2**53
             dtype = 'f4' if d * u * v < 2**24 else 'f8'
-            left, right = a.astype(dtype), b.astype(dtype)
             cap = isqrt(n * m) // 2
-            for start in range(0, len(left), 2048):
-                rows = left[start:start + 2048]
-                for col in range(start if i == j else 0, len(right), 4096):
-                    products = rows @ right[col:col + 4096].T
-                    checked += products.size
-                    if i == j and col == start:
-                        np.fill_diagonal(products, 0)
-                        checked -= len(rows) * (len(rows) + 1) // 2
-                    if products.max() > cap:
-                        raise ValueError(f'Excess signed product in norm classes {n} and {m}')
+            if not bounded_pairs(a.astype(dtype), b.astype(dtype), cap, same=i == j):
+                raise ValueError(f'Excess signed product in norm classes {n} and {m}')
+            checked += len(a) * (len(a) - 1) // 2 if i == j else len(a) * len(b)
     assert checked == len(x) * (len(x) - 1) // 2
     return d, len(x), checked
 

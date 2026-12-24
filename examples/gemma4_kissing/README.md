@@ -8,19 +8,27 @@ Each linked count opens the numerical witness for that dimension. For unit vecto
 
 ### Dimensions covered by Cohn
 
-We checked [Henry Cohn's kissing-number table](https://cohn.mit.edu/kissing-numbers/) on **14 December 2026**. Our constructions exceed the listed lower bounds by **32 points in dimension 32** and **4 points in dimension 41**. Dimension 39 ties the table.
+The comparisons use the lower bounds recorded from [Henry Cohn's table](https://cohn.mit.edu/kissing-numbers/) on the dates shown. Cite the [MIT archive](https://dspace.mit.edu/handle/1721.1/153312) for the table. See [sources and notices](witnesses/SOURCES.md) for the construction references.
 
-| Dimension | Earlier | This work and witness | Gain then | Cohn lower bound | Difference now | Status |
-| ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 32 | 352,992 | **[353,024](witnesses/d32.npz)** | +32 | 352,992 | **+32** | Above table |
-| 39 | 834,460 | [834,464](witnesses/d39.npz) | +4 | 834,464 | 0 | Tied |
-| 41 | 1,460,066 | **[1,460,070](witnesses/d41.npz)** | +4 | 1,460,066 | **+4** | Above table |
+| Dimension | Earlier | Points and witness | Gain | Comparison date |
+| ---: | ---: | ---: | ---: | --- |
+| 25 | 197,595 | [197,600](witnesses/d25.npz) | +5 | 24 Dec 2026 |
+| 32 | 352,992 | [353,024](witnesses/d32.npz) | +32 | 14 Dec 2026 |
+| 33 | 375,484 | [375,736](witnesses/d33.npz) | +252 | 24 Dec 2026 |
+| 34 | 403,960 | [404,216](witnesses/d34.npz) | +256 | 24 Dec 2026 |
+| 35 | 456,236 | [456,344](witnesses/d35.npz) | +108 | 24 Dec 2026 |
+| 36 | 536,664 | [537,496](witnesses/d36.npz) | +832 | 24 Dec 2026 |
+| 37 | 593,512 | [594,440](witnesses/d37.npz) | +928 | 24 Dec 2026 |
+| 38 | 681,864 | [685,512](witnesses/d38.npz) | +3,648 | 24 Dec 2026 |
+| 39 | 834,464 | [840,980](witnesses/d39.npz) | +6,516 | 24 Dec 2026 |
+| 40 | 1,205,680 | [1,212,400](witnesses/d40.npz) | +6,720 | 24 Dec 2026 |
+| 41 | 1,460,066 | [1,460,070](witnesses/d41.npz) | +4 | 14 Dec 2026 |
 
-Cohn cites [A. Kravatskiy](https://github.com/alexlegeartis/KissingNumbers) for 32 and 41, and [P. Carder](https://doi.org/10.5281/zenodo.25144719) for 39. Cite the [MIT archive](https://dspace.mit.edu/handle/1721.1/153312) for the table.
+Cohn cites [A. Kravatskiy](https://github.com/alexlegeartis/KissingNumbers) for 32 and 41, and [P. Carder](https://doi.org/10.5281/zenodo.25144720) for 39.
 
 ### Dimensions 49-59
 
-Cohn's table ends at 48. The final two columns use [Kravatskiy's results at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history), checked on the same date. All eleven counts exceed that source. Earlier comparisons sometimes incorporated stronger deductions, so both differences are shown. For example, retaining a single tail line of the earlier 50D construction gives 52,431,661 in 49D.
+Cohn's table ends at 48. The final two columns use [Kravatskiy's results at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history), checked on 14 December 2026. All eleven counts exceed that source. Earlier comparisons sometimes incorporated stronger deductions, so both differences are shown. For example, retaining a single tail line of the earlier 50D construction gives 52,431,661 in 49D.
 
 Each dimension file uses the [shared P48p shell](witnesses/p48.npz). Download both files and follow the [reconstruction instructions](witnesses/README.md#dimensions-49-59).
 
@@ -69,6 +77,10 @@ python examples/gemma4_kissing/exchange_cases.py "$K/exchange/codes" ../runs/cas
 ## Export a certificate
 
 Use [`--witness PATH.npz`](../../docs/geometry.md#export-a-witness) with `gram infer` or `exchange infer`. This exports the best complete point set in the integer coordinate format. For transfer, the patch and the fixed exterior must both be available. The [standalone checker](verify_points.py) verifies the exported directions and reports their count.
+
+## Local exchanges on a coordinate file
+
+Use [the coordinate exchange example](../../docs/geometry.md#local-exchanges-on-explicit-points) to release a small group of rows from an integer NPZ and supply new directions. Wide coordinates and unequal row norms are supported. The model sees local candidate IDs and blocker counts. The fixed exterior stays in the full result.
 
 ## Restore a complete transfer witness
 

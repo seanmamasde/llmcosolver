@@ -5,7 +5,7 @@ from math import isqrt
 
 from extremal import Pool, get_problem
 from extremal.constructions import equiangular, kissing
-from extremal.exact import Quadratic, direction, dot, metric_apply
+from extremal.exact import Quadratic, direction, dot, metric_apply, rational
 
 
 def geometric_pool(problem, dimension, *, seed=17, rotations=2):
@@ -77,6 +77,27 @@ def geometric_pool(problem, dimension, *, seed=17, rotations=2):
                     mapping[row] = len(items)
                     items.append(row)
     return Pool(p, items, target=targets[0], family=family), targets, split
+
+
+def circle_candidates(u, v, axis, slopes):
+    """Rotate an equal-norm chord through a free Euclidean axis at exact rational slopes."""
+    if (len(u) != len(v) or type(axis) is not int or not 0 <= axis < len(u)
+            or any(type(t) is not int for row in (u, v) for t in row)
+            or u[axis] or v[axis] or dot(u, u) != dot(v, v)):
+        raise ValueError('expected equal-length integer endpoints with a shared zero axis')
+    delta = [b - a for a, b in zip(u, v, strict=True)]
+    length = dot(delta, delta)
+    if not length:
+        raise ValueError('the endpoints must differ')
+    for slope in slopes:
+        t = rational(slope)
+        p, q = t.numerator, t.denominator
+        # Clear the denominator of the rational parametrization before reducing the ray.
+        weight = length * q*q
+        scale = weight + 4*p*p
+        row = [scale*a + weight*b for a, b in zip(u, delta, strict=True)]
+        row[axis] = 2*length*p*q
+        yield direction(row)
 
 
 def _quadratic_jitter(problem, x, rng, scale):

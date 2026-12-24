@@ -1,22 +1,22 @@
 # LLMCoSolver
 
-LLMCoSolver explores trees of feasible edits using language models and [extremal](https://github.com/seanmamasde/extremal/tree/publication-review-20261213). It retains the best construction seen anywhere in the tree.
+LLMCoSolver explores trees of feasible edits using language models and [extremal](https://github.com/seanmamasde/extremal/tree/main). It retains the best construction seen anywhere in the tree.
 
 [Run inference](docs/inference.md) · [Train on a new problem](docs/new-problem.md) · [Submit a result](CONTRIBUTING.md) · [Instructions for agents](AGENTS.md)
 
 ## Construction results
 
-Select a problem to see its full table or an example value to open the witness. [Export a geometry witness](docs/geometry.md#export-a-witness) from a new search or a saved result. The three tables cover **979 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
+Select a problem to see its full table or an example value to open the witness. [Export a geometry witness](docs/geometry.md#export-a-witness) from a new search or a saved result. The three tables cover **987 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
 
 | Results and witnesses | Entries | Example | Earlier comparison | This work | Change |
 | --- | ---: | --- | ---: | ---: | ---: |
 | [Salem-Spencer sets](examples/gemma4_ssset/README.md#construction-results) | 672 | 886 integers | 21,788 | [20,303](examples/gemma4_ssset/witnesses/k886.json) | 1,485 fewer positions |
-| [Kissing numbers](examples/gemma4_kissing/README.md#construction-results) | 14 | Dimension 32 | 352,992 | [353,024](examples/gemma4_kissing/witnesses/d32.npz) | +32 points |
+| [Kissing numbers](examples/gemma4_kissing/README.md#construction-results) | 22 | Dimension 40 | 1,205,680 | [1,212,400](examples/gemma4_kissing/witnesses/d40.npz) | +6,720 points |
 | [Equiangular lines](examples/gemma4_equiangular/README.md#construction-results) | 293 | Dimension 68 | 344 | [378](examples/gemma4_equiangular/witnesses/d68.npz) | +34 lines |
 
 For sets, smaller inclusive width is better at fixed cardinality. For points and lines, larger cardinality is better at fixed dimension. These are attainable constructions. Priority and optimality require separate evidence.
 
-**Kissing numbers, 14 December 2026.** Our [32D](examples/gemma4_kissing/witnesses/d32.npz) and [41D](examples/gemma4_kissing/witnesses/d41.npz) counts exceed the lower bounds in [Henry Cohn's table](https://cohn.mit.edu/kissing-numbers/) by 32 and 4. [Dimension 39](examples/gemma4_kissing/witnesses/d39.npz) ties the table. The [full comparison](examples/gemma4_kissing/README.md#construction-results) identifies the separate source for dimensions 49-59.
+**Kissing numbers.** The [25D witness](examples/gemma4_kissing/witnesses/d25.npz) has 197,600 points. The [39D](examples/gemma4_kissing/witnesses/d39.npz) and [40D](examples/gemma4_kissing/witnesses/d40.npz) files have 840,980 and 1,212,400 points. See the [full comparison](examples/gemma4_kissing/README.md#construction-results) for the dated bounds in dimensions 25, 32-41 and 49-59.
 
 ## Choose a problem
 

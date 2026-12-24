@@ -2,11 +2,12 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 
 import extremal
+
 from llmcosolver import SearchConfig, TransformersPolicy, export_witness, search
 from llmcosolver.models import load_lora
 from llmcosolver.online_rl import stage_sft_base
@@ -38,14 +39,18 @@ def check_result(env, solution, size):
 
 
 def check_exterior(directory, case_id, solution, size):
-    from extremal.problems.kissing_number.layers import load_layers
-    from gemma4_kissing.exchange_cases import materialize
-    from llmcosolver.kissing_exchange import environment
-
     cases = read(directory / 'cases_v1.json')['cases']
     case, = (c for c in cases if c['id'] == case_id)
-    dimension = case['dimension']
-    path = directory / 'codes' / f'd{dimension}.npz'
+    path = directory / 'codes' / f"d{case['dimension']}.npz"
+    return restore_exchange(path, case, solution, size)
+
+
+def restore_exchange(path, case, solution, size):
+    from extremal.problems.kissing_number.layers import load_layers
+    from gemma4_kissing.exchange_cases import materialize
+
+    from llmcosolver.kissing_exchange import environment
+
     if file_digest(path) != case['stock_sha256']:
         raise ValueError('transfer stock differs from the case definition')
     env = environment({**case['root'], 'selected': solution['selected']})
@@ -100,12 +105,17 @@ def main():
     for name in ('models', 'data', 'base', 'out', 'scratch', 'sft'):
         parser.add_argument('--' + name, type=Path, required=name in ('models', 'data'))
     parser.add_argument('--checkpoint', type=int)
-    parser.add_argument('--case', type=int, default=0)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument('--case', type=int, default=0)
+    inputs.add_argument('--exchange-case', type=Path, nargs=2, metavar=('STOCK.npz', 'PATCH.json'),
+                        help='infer on released rows and proposed directions in an integer witness')
     parser.add_argument('--expansions', type=int)
     parser.add_argument('--steps', type=int, help='absolute SFT step or RL round limit')
     parser.add_argument('--seconds', type=int, help='time remaining in the allocation')
     parser.add_argument('--witness', type=Path, help='write the complete inference solution as a new NPZ')
     args = parser.parse_args()
+    if args.exchange_case and (args.task, args.mode) != ('exchange', 'infer'):
+        parser.error('--exchange-case requires exchange infer')
     if args.witness:
         from llmcosolver.witness import check_destination
 
@@ -170,9 +180,18 @@ def main():
         elif actual != release['sft_adapter_sha256']:
             raise ValueError('SFT adapter checksum differs')
     if args.mode == 'infer':
-        if args.out.exists() or not 0 <= args.case < len(manifest['cases']):
+        if args.out.exists() or (not args.exchange_case and not 0 <= args.case < len(manifest['cases'])):
             parser.error('use a new output path and a valid zero-based case index')
-        case = manifest['cases'][args.case]
+        if args.exchange_case:
+            from gemma4_kissing.exchange_cases import coordinate_case
+
+            stock, spec = args.exchange_case
+            patch = read(spec)
+            if not isinstance(patch, dict) or set(patch) != {'released', 'candidates'}:
+                parser.error('an exchange patch needs released and candidates')
+            case = coordinate_case(stock, **patch, horizon=manifest['search']['horizon'])
+        else:
+            case = manifest['cases'][args.case]
         env = factory(case['root'])
         options = dict(manifest.get('search_by_cohort', {}).get(case['cohort'], manifest['search']))
         if args.expansions is not None:
@@ -189,7 +208,9 @@ def main():
         summary = result.summary()
         check_result(env, result.solution, summary['best_objective'])
         exterior = None
-        if args.task == 'exchange' and case['cohort'] == 'ood':
+        if args.exchange_case:
+            exterior = restore_exchange(stock, case, result.solution, summary['best_objective'])
+        elif args.task == 'exchange' and case['cohort'] == 'ood':
             exterior = check_exterior(data, case['id'], result.solution, summary['best_objective'])
         private_json(args.out, dict(summary=summary, case=case, checkpoint=number, trace=trace.archive), replace=False)
         if args.witness:

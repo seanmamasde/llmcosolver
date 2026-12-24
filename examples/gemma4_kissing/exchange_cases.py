@@ -1,13 +1,18 @@
 """Freeze record-start and lower-cardinality transfer cases before neural evaluation."""
 import argparse
-from collections import defaultdict,Counter
+from collections import defaultdict
 from pathlib import Path
 from random import Random
-import json
 
 import numpy as np
+from extremal.certificates import integer_coordinates
+from extremal.problems.kissing_number.exterior import (
+    compatible_with_exterior,
+    price_exterior,
+)
 from extremal.problems.kissing_number.layers import load_layers, verify_layers
 from extremal.problems.kissing_number.patch import indices
+
 from llmcosolver.kissing_exchange import environment
 from llmcosolver.rollout_process import file_digest
 from llmcosolver.search_probes import digest
@@ -49,22 +54,40 @@ def case_bank(directory, count=8, seed=20261124):
     return dict(format='finite-gram-exchange-cases.v1',seed=seed,cases=cases,sources=sources)
 
 
-def materialize(code,case,env):
-    explicit_archive='points' in code
-    original=code['points'] if explicit_archive else code['explicit']
-    s=env.state.best;keep=np.ones(len(original),dtype=bool);keep[case['released']]=False
-    rows=np.array([case['root']['points'][j] for j in indices(s)],dtype=np.int16).reshape(-1,case['dimension'])
-    if explicit_archive:
-        G=code.get('metric',np.eye(case['dimension'],dtype=np.int16));anchor=original[keep];left=rows.astype(np.int64)@G
-        wide=original.astype(np.int32);norm=((wide@G)*wide).sum(1)
-        assert np.all(norm==norm[0]) and np.all((left*rows).sum(1)==norm[0])
-        assert rows.shape[1]*int(np.abs(left).max(initial=0))*int(np.abs(original).max())<2**24
-        transformed=left.astype(np.float32);cut=int(norm[0])//2
-        for i in range(0,len(anchor),16384):
-            if (transformed@anchor[i:i+16384].T.astype(np.float32)>cut).any():raise ValueError('patch conflicts with a frozen direction')
-        inside=left@rows.T;np.fill_diagonal(inside,0);assert np.all(inside<=cut)
-        final=np.vstack((anchor,rows));assert len(final)==env.info()['best_objective']
-        return dict(points=final,metric=G)
+def coordinate_case(path, released, candidates, *, seed=17, horizon=64):
+    """Build a finite exchange from explicit directions and local alternatives."""
+    checksum = file_digest(path)
+    with np.load(path, allow_pickle=False) as archive:
+        d, points, metric = integer_coordinates(archive)
+    released = list(released)
+    if (points.shape[1] != d or not released or len(set(released)) != len(released)
+            or any(type(i) is not int or not 0 <= i < len(points) for i in released)):
+        raise ValueError('expected distinct in-range row IDs in ambient coordinates')
+    selected = points[released].tolist()
+    frozen = np.delete(points, released, axis=0).tolist()
+    stock, ids = price_exterior(metric.tolist(), [*selected, *candidates], selected, frozen)
+    root = {'dimension': d, 'metric': metric.tolist(), 'points': stock, 'selected': ids,
+            'fixed': len(frozen), 'salt': seed, 'remaining': horizon}
+    return {'id': digest([checksum, released, root]), 'cohort': 'local', 'seed': seed,
+            'dimension': d, 'root': root, 'released': released, 'stock_sha256': checksum}
+
+
+def materialize(code, case, env):
+    if 'points' in code:
+        chosen = [env.patch.points[j] for j in indices(env.state.best)]
+        d, original, metric = integer_coordinates(code)
+        released = case['released']
+        if (env.patch.dimension != d or original.shape[1] != d or len(set(released)) != len(released)
+                or any(type(i) is not int or not 0 <= i < len(original) for i in released)
+                or not np.array_equal(metric, case['root'].get('metric', np.eye(d, dtype=int)))):
+            raise ValueError('invalid explicit exchange coordinates')
+        anchor = np.delete(original, released, axis=0)
+        if len(anchor) != env.offset or len(compatible_with_exterior(metric, chosen, anchor)) != len(chosen):
+            raise ValueError('patch conflicts with the frozen exterior or its size differs')
+        rows = np.asarray(chosen, dtype=object).reshape(-1, d)
+        return {'points': np.vstack((anchor, rows)), 'metric': metric}
+    keep=np.ones(len(code['explicit']),dtype=bool);keep[case['released']]=False
+    rows=np.array([case['root']['points'][j] for j in indices(env.state.best)],dtype=np.int16).reshape(-1,case['dimension'])
     witness={**code,'explicit':np.vstack([code['explicit'][keep],rows])}
     if verify_layers(witness) != env.info()['best_objective']:
         raise ValueError('reconstructed transfer size differs')

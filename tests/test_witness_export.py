@@ -74,6 +74,77 @@ def test_pool_metric_and_quadratic_directions(monkeypatch, tmp_path):
     assert verify(f) == (2, 2, 1)
 
 
+def test_wide_export_check_and_repack(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(EXAMPLES / 'gemma4_kissing'))
+    from extremal.certificates import unpack_points
+    from verify_points import verify
+
+    m = 2**196 + 1
+    rows = [[1, 1, 0], [m, 0, m + 1], [-m, 1, -m]]
+    report = {'problem': 'kissing_number', 'parameters': {'dimension': 3},
+              'solution': rows, 'best_objective': 3}
+    src, file = tmp_path / 'result.json', tmp_path / 'out.npz'
+    src.write_text(json.dumps(report))
+    run(monkeypatch, 'export-witness', '--input', src, '--output', file)
+    assert verify(file) == (3, 3, 3)
+    again = tmp_path / 'again.npz'
+    repack_witness(file, again)
+    assert file.read_bytes() == again.read_bytes()
+    with np.load(file, allow_pickle=False) as z:
+        arrays = dict(z)
+    x = arrays['points']
+    assert x.shape == (3, 3, 4) and unpack_points(x).tolist() == rows
+    x[1, 2, 0] -= 2  # Change m+1 to m-1, just across the 60-degree boundary.
+    bad = tmp_path / 'bad.npz'
+    np.savez(bad, **arrays)
+    with pytest.raises(ValueError, match='wide'):
+        verify(bad)
+    x[1, 2, 0] = 2**62
+    np.savez(bad, **arrays)
+    with pytest.raises(ValueError, match='digits'):
+        verify(bad)
+    with pytest.raises(ValueError, match='digits'):
+        repack_witness(bad, tmp_path / 'invalid.npz')
+
+
+def test_exact_circle_exchange_keeps_the_fixed_exterior(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    from extremal import load_witnesses
+    from gemma4_kissing.exchange_cases import coordinate_case
+    from gemma4_kissing.verify_points import verify
+    from geometry_policy import export_exchange, restore_exchange
+
+    from llmcosolver.kissing_exchange import action, environment
+    from llmcosolver.pools import circle_candidates
+
+    m = 2**95
+    u, v, fixed = [1, 0, 0, 0], [0, 1, 0, 0], [1, 0, 0, m]
+    base, out = tmp_path / 'start.npz', tmp_path / 'final.npz'
+    export_witness(base, get_problem('kissing_number', dimension=4), [u, v, fixed])
+    slopes = [f'{m+1}/{m}', f'-{m+1}/{m}']
+    candidates = list(circle_candidates(u, v, 2, slopes))
+    case = coordinate_case(base, [0, 1], [*candidates, [0, 0, 0, 1]])
+    env = environment(case['root'])
+    assert len(env.patch.points) == 4 and env.offset == 1
+    for i in (2, 3):
+        assert not env.step(action('PLACE', i))[-1]['invalid_action']
+    solution = env.best_solution()
+    assert env.info()['best_objective'] == 4
+    result = restore_exchange(base, case, solution, 4)
+    export_exchange(out, case['root'], solution, 4, result)
+    assert verify(out) == (4, 4, 6)
+    record, = load_witnesses('kissing_number', out, verify=True)
+    assert record['solution']['vectors'] == [fixed, v, *map(list, candidates)]
+    assert record['objective'] == 4
+    export_result(record, tmp_path / 'copy.npz')
+    with pytest.raises(ValueError, match='stock'):
+        restore_exchange(out, case, solution, 4)
+    with pytest.raises(ValueError, match='row IDs'):
+        coordinate_case(base, [-1, 0], candidates)
+    with pytest.raises(ValueError):
+        list(circle_candidates(u, v, 0, slopes))
+
+
 def test_coordinate_export_preserves_angles_and_omits_metadata(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(EXAMPLES / 'gemma4_equiangular'))
     from verify_witness import verify
