@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from extremal.problems.salem_spencer.state import IncrementalSet, completion_partners
+from extremal.problems.salem_spencer.state import (
+    IncrementalSet,
+    completion_mask,
+    completion_partners,
+)
 
 __all__ = [
     "ADD_FEATURE_MODULI",
@@ -197,13 +201,24 @@ def greedy_fill(n: int, current: Iterable[int] = ()) -> list[int]:
 
 
 def _greedy_fill_solver(solver: Solver) -> list[int]:
-    while True:
-        options = solver.add_options()
-        if not options:
-            return solver.current
-        addable = set(options)
-        chosen = min(
-            options,
-            key=lambda x: (len(solver._affected_addable_values(x, addable)), x),
-        )
+    options = solver.add_options()
+    if not options:
+        return solver.current
+    bits = {x: 1 << x for x in options}
+    available = sum(bits.values())
+    conflicts = {}
+    for x in options:
+        mask = 0
+        for a in solver.A:
+            mask |= completion_mask(a, x, solver.n)
+        conflicts[x] = mask
+    while options:
+        # Union counts each blocked value once, exactly like the reference set.
+        # Keep the original (damage, value) tie-break and Solver mutations.
+        chosen = min(options, key=lambda x: ((conflicts[x] & available).bit_count(), x))
         solver.add(chosen)
+        available &= ~(bits[chosen] | conflicts[chosen])
+        options = [x for x in options if bits[x] & available]
+        for x in options:
+            conflicts[x] |= completion_mask(chosen, x, solver.n)
+    return solver.current
