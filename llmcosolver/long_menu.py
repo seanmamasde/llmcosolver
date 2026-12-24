@@ -35,16 +35,37 @@ def _joint_blockers(env, best, rng):
     return forbidden & held
 
 
-def prepare(env, seed):
-    return next(_menus(env, seed))
+def distinguish_swaps(labels, edits):
+    """Show only edit positions that distinguish otherwise identical menu rows."""
+    groups = {}
+    for i, label in enumerate(labels):
+        if label.startswith('SWAP '):
+            groups.setdefault(label, []).append(i)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        count = 1
+        for pos, column in enumerate(zip(*(edits(i) for i in group), strict=True), 1):
+            distinct = len({(labels[i], edit) for i, edit in zip(group, column)})
+            if distinct > count:
+                for i, edit in zip(group, column):
+                    labels[i] += f' edit{pos}={edit}'
+                count = distinct
+                if count == len(group):
+                    break
+    return labels
 
 
-def pages(env, seed):
-    """Return the prepared menu followed by disjoint menus for every other legal action."""
-    return list(_menus(env, seed))
+def prepare(env, seed, swaps=()):
+    return next(_menus(env, seed, swaps))
 
 
-def _menus(env, seed):
+def pages(env, seed, swaps=()):
+    """Return disjoint menus covering all primitive actions and proposed exchanges."""
+    return list(_menus(env, seed, swaps))
+
+
+def _menus(env, seed, swaps):
     pool, state, size = env.domain, env.state, env.size
     if not pool.geometric:
         raise ValueError('repair requires a geometric pool')
@@ -62,7 +83,24 @@ def _menus(env, seed):
         conflicts = pool.conflicts(i)
         return (conflicts & single).bit_count(), (conflicts & double).bit_count()
 
-    if len(legal) <= len(LETTERS):
+    first_swap = 2 * size + 1
+    if swaps:
+        rng.shuffle(legal)
+        adds = [a for a in legal if a < size]
+        drops = [a for a in legal if size <= a < 2 * size]
+        joint = _joint_blockers(env, best, rng) if drops else 0
+        # Keep a random representative of each edit type alongside the exchanges.
+        adds[1:] = sorted(adds[1:], key=lambda i: (i in best, lost(i)))
+        drops[1:] = sorted(drops[1:], key=lambda a: (joint >> (a - size) & 1, *gains(a - size)),
+                           reverse=True)
+        actions = list(range(first_swap, first_swap + min(4, len(swaps))))
+        if 2 * size in legal and (len(legal) + len(swaps) <= len(LETTERS) or rng.randrange(8) == 0):
+            actions.append(2 * size)
+        slots = len(LETTERS) - len(actions)
+        nadd = min(len(adds), max(slots - len(drops), slots // 2))
+        actions.extend(adds[:nadd])
+        actions.extend(drops[:slots - nadd])
+    elif len(legal) <= len(LETTERS):
         actions = legal
     else:
         # Four unconditional draws, then independent exploration within each edit type.
@@ -88,29 +126,52 @@ def _menus(env, seed):
         actions.extend(choices[:nadd])
         actions.extend(drops[:slots - nadd])
     rng.shuffle(actions)
+    focus = getattr(pool, 'focus_items', None)
+    context = getattr(pool, 'removal_context', ())
 
     def describe(action):
         if action < size:
-            return f'ADD {action} lost={lost(action)} restore={int(action in best)}'
+            tag = f' outside={int(action in focus)}' if focus is not None else ''
+            return f'ADD {action} lost={lost(action)} restore={int(action in best)}{tag}'
         if action == 2 * size:
             return 'STOP'
+        if action >= first_swap:
+            seq = swaps[action - first_swap]
+            add = [i for i in seq if i < size]
+            remove = len(seq) - len(add)
+            tag = f' outside={sum(i in focus for i in add)}' if focus is not None else ''
+            return (f'SWAP {remove}->{len(add)} add={add[0]} gain={len(add) - remove} '
+                    f'restore={sum(i in best for i in add)}{tag}')
         item = action - size
         unlock, shared = gains(item)
-        return f'REMOVE {item} unlock={unlock} shared={shared}'
+        extra = context[item] if item < len(context) else ''
+        return f'REMOVE {item} unlock={unlock} shared={shared}{extra}'
 
     header = (f'Maximize {pool.problem.name} size in dimension {pool.problem.dimension}. '
               f'Current {len(state.selected)}, best {len(state.best)}, turns left {state.remaining}. '
               'All moves are legal. ADD loses other open choices. Restore returns a prior best item. '
-              'REMOVE unlocks new choices and shares blocks requiring one more removal. '
-              'Choose one letter.\n')
+              'REMOVE unlocks new choices and shares blocks requiring one more removal. ')
+    if swaps:
+        header += 'SWAP removes blockers then adds compatible items. '
+    if focus is not None:
+        header += 'outside counts additions in the designated focus set. '
+    header += 'Choose one letter.\n'
 
     def render(moves):
-        rows = '\n'.join(f'{c} {describe(a)}' for c, a in zip(LETTERS, moves))
+        def edits(i):
+            for a in swaps[moves[i] - first_swap]:
+                yield f'+{a}' if a < size else f'-{a - size}'
+
+        labels = [describe(a) for a in moves]
+        if swaps:
+            distinguish_swaps(labels, edits)
+        rows = '\n'.join(f'{c} {label}' for c, label in zip(LETTERS, labels))
         return header + rows + '\nAnswer:', moves
 
     yield render(actions)
     used = set(actions)
     remaining = [a for a in legal if a not in used]
+    remaining.extend(first_swap + i for i in range(4, len(swaps)))
     rng.shuffle(remaining)
     for start in range(0, len(remaining), len(LETTERS)):
         yield render(remaining[start:start + len(LETTERS)])
@@ -148,6 +209,6 @@ def score_batch(scorer, prompts, actions, context):
         logits = row[:len(moves)]
         if not all(map(math.isfinite, logits)):
             raise ValueError('nonfinite geometry menu scores')
-        result.append(dict(prompt=prompt, actions=list(moves), prompt_ids=list(tokens),
-                           letter_ids=letters[:len(moves)], logits=logits))
+        result.append({'prompt': prompt, 'actions': list(moves), 'prompt_ids': list(tokens),
+                       'letter_ids': letters[:len(moves)], 'logits': logits})
     return result

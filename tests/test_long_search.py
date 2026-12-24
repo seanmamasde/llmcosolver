@@ -1,7 +1,9 @@
+import pytest
 from extremal import Pool, get_problem
+
 from llmcosolver import long_search
 from llmcosolver.geometry_repair import RepairEnv
-
+from llmcosolver.long_exchange import Progress
 
 AXES = [[1, 0], [0, 1], [-1, 0], [0, -1]]
 
@@ -14,18 +16,89 @@ def root(rows, horizon, selected=()):
 
 def score(scorer, prompts, actions, context):
     assert context == 4096
-    return [dict(prompt=text, actions=moves, logits=[scorer(a) for a in moves],
-                 prompt_ids=[1], letter_ids=list(range(len(moves))))
+    return [{'prompt': text, 'actions': moves, 'logits': [scorer(a) for a in moves],
+             'prompt_ids': [1], 'letter_ids': list(range(len(moves)))}
             for text, moves in zip(prompts, actions, strict=True)]
 
 
 def search(monkeypatch, env, emit, **kwargs):
     monkeypatch.setattr(long_search, 'score_batch', score)
-    options = dict(seed=19, seconds=None, horizon=env.horizon, expansions=None,
-                   max_nodes=None, k_children=12, batch_size=4,
-                   scorer=float, supply=lambda e, drops, seed: (e, {}))
+    options = {'seed': 19, 'seconds': None, 'horizon': env.horizon, 'expansions': None,
+               'max_nodes': None, 'k_children': 12, 'batch_size': 4,
+               'scorer': float, 'supply': lambda e, drops, seed: (e, {})}
     options.update(kwargs)
     return long_search.run(env, emit=emit, **options)
+
+
+def test_fresh_short_gain_can_reuse_a_recent_id(monkeypatch):
+    def priorities(moves):
+        env = root(AXES, 6, [0, 1, 2])
+        env.domain.focus_items = frozenset([2])
+        events = []
+        search(monkeypatch, env, events.append, expansions=len(moves), k_children=1, batch_size=1,
+               scorer=lambda a: float(a == moves[len(events)]))
+        edges = [event['children'][0] for event in events]
+        assert [e['action'] for e in edges] == moves
+        return [e['priority'] for e in edges]
+
+    # Direct undo and a longer loop both return to the initial selection.
+    assert priorities([4, 0])[-1] == 4 * 2 + 4 * 3 + 3 + 2 - 44
+    assert priorities([4, 3, 7, 0])[-1] == 4 * 4 + 4 * 3 + 3 + 2 - 12
+    # The intervening insertion of 3 makes restoring 0 a new four-point set.
+    assert priorities([4, 3, 0])[-1] == 4 * 3 + 4 * 4 + 4 + 2
+
+
+@pytest.mark.parametrize('focus, expected', [({3, 4, 5}, 0), ({3, 4}, 44)])
+def test_top_exchange_replacing_one_focus_with_two_new_ones(monkeypatch, focus, expected):
+    axes = [[int(i == j) for i in range(5)] for j in range(5)]
+    rows = axes[:4] + [[-t for t in row] for row in axes[:4]] + [axes[4]]
+    seq = tuple(range(9, 13)) + tuple(range(4, 9))
+    monkeypatch.setattr(long_search, 'proposals', lambda e, seed, old: (seq,) if old < e.size else ())
+    problem = get_problem('kissing_number', dimension=5)
+    env = RepairEnv(Pool(problem, rows[:4]), horizon=12)
+    env.reset(seed=1, options={'selected': range(3)})
+    env.domain.focus_items = frozenset([3])
+
+    def supply(e, drops, seed):
+        if e.state.remaining == 12:
+            return e, {}
+        extended = RepairEnv(Pool(problem, rows), horizon=12)
+        extended.reset(seed=1, options={'selected': range(4)})
+        extended.domain.focus_items = frozenset(focus)
+        extended.state, extended.last_edit = e.state, e.last_edit
+        return extended, {}
+
+    events = []
+    result = search(monkeypatch, env, events.append, expansions=2, k_children=1,
+                    batch_size=1, progress=Progress(env), supply=supply,
+                    scorer=lambda a: float(a in (3, 19)))
+    edge = events[1]['children'][0]
+    assert edge['edits'] == seq and edge['priority'] == 8 + 4 * 5 + 5 + 2 - expected
+    assert result['progress']['edits'] == 10 and result['best'] == 5
+
+
+def test_neutral_swap_cost_only_changes_queue_priority(monkeypatch):
+    env = root(AXES, 8, [0, 1])
+    move = (4, 2)
+    monkeypatch.setattr(long_search, 'proposals', lambda *args: (move,))
+    events = []
+    progress = Progress(env)
+    seen = []
+
+    def cost(base, edits):
+        seen.append((base.state.selected, edits))
+        return 12
+
+    progress.swap_penalty = cost
+    search(monkeypatch, env, events.append, expansions=1, batch_size=1, progress=progress)
+    event, = events
+    assert seen == [((0, 1), move)]
+    leader, *others = event['children']
+    assert leader['edits'] == move and leader['reward'] == 0 and leader['priority'] == 4 + 8 + 2 - 12
+    assert leader['swap_penalty'] == 12 and leader['frontier'] != 'active'
+    assert any(edge['frontier'] == 'active' for edge in others)
+    assert all('swap_penalty' not in edge for edge in others)
+    assert progress.edits == len(others) + 2
 
 
 def test_single_root_past_horizon_and_old_node_limit(monkeypatch):
@@ -77,6 +150,29 @@ def test_stop_only_and_add_only(monkeypatch):
         assert event['actions'] == [0] and event['order'] == [0]
         assert edge['terminal'] == (not rows) and edge['cut'] == bool(rows)
         assert event['witness'] == result['witness'] == rows
+
+
+def test_inventory_supply_cannot_spend_a_turn_in_place(monkeypatch):
+    def supply(env, drops, seed):
+        env.step(0)
+        return env, {}
+
+    env = root(AXES, 3)
+    original = env.state
+    events = []
+    with pytest.raises(ValueError, match='changed the branch state'):
+        search(monkeypatch, env, events.append, supply=supply)
+    assert env.state == original and not events
+
+
+def test_inventory_supply_preserves_original_item_ids(monkeypatch):
+    def supply(env, drops, seed):
+        return root(AXES[::-1], 3, [0]), {}
+
+    events = []
+    with pytest.raises(ValueError, match='item IDs'):
+        search(monkeypatch, root(AXES, 3, [0]), events.append, supply=supply, expansions=1)
+    assert not events
 
 
 def test_inventory_drops_and_stop_siblings(monkeypatch):
