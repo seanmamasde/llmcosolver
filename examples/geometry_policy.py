@@ -7,7 +7,7 @@ import sys
 import time
 
 import extremal
-from llmcosolver import SearchConfig, TransformersPolicy, search
+from llmcosolver import SearchConfig, TransformersPolicy, export_witness, search
 from llmcosolver.models import load_lora
 from llmcosolver.online_rl import stage_sft_base
 from llmcosolver.rollout_process import file_digest
@@ -51,7 +51,22 @@ def check_exterior(directory, case_id, solution, size):
     env = environment({**case['root'], 'selected': solution['selected']})
     if env.best_solution() != solution or env.info()['best_objective'] != size:
         raise ValueError('patch result differs from the transfer case')
-    materialize(load_layers(path), case, env)
+    return materialize(load_layers(path), case, env)
+
+
+def export_exchange(path, root, solution, size, exterior):
+    if exterior is not None:
+        if 'explicit' in exterior:
+            problem = extremal.get_problem('kissing_number', dimension=root['dimension'])
+            return export_witness(path, problem, {'signed_layers': exterior}, expected_size=size)
+        points, metric = exterior['points'], exterior['metric']
+    else:
+        if solution['fixed'] or root['fixed']:
+            raise ValueError('cannot export a patch without its fixed exterior')
+        points = [root['points'][i] for i in solution['selected']]
+        metric = root.get('metric')
+    problem = extremal.get_problem('kissing_number', dimension=root['dimension'], metric=metric)
+    export_witness(path, problem, points, expected_size=size)
 
 
 def verify_results(manifest, results, factory, *, exterior=None):
@@ -89,7 +104,14 @@ def main():
     parser.add_argument('--expansions', type=int)
     parser.add_argument('--steps', type=int, help='absolute SFT step or RL round limit')
     parser.add_argument('--seconds', type=int, help='time remaining in the allocation')
+    parser.add_argument('--witness', type=Path, help='write the complete inference solution as a new NPZ')
     args = parser.parse_args()
+    if args.witness:
+        from llmcosolver.witness import check_destination
+
+        if args.mode != 'infer':
+            parser.error('--witness requires infer mode')
+        check_destination(parser, args.witness, args.out)
     lines = args.task == 'lines'
     cls, factory, identity = protocol(args.task)
     data, models = args.data.resolve(), args.models.resolve()
@@ -166,9 +188,15 @@ def main():
             result = search(env, policy, config, seed=case['seed'], trace=trace)
         summary = result.summary()
         check_result(env, result.solution, summary['best_objective'])
+        exterior = None
         if args.task == 'exchange' and case['cohort'] == 'ood':
-            check_exterior(data, case['id'], result.solution, summary['best_objective'])
+            exterior = check_exterior(data, case['id'], result.solution, summary['best_objective'])
         private_json(args.out, dict(summary=summary, case=case, checkpoint=number, trace=trace.archive), replace=False)
+        if args.witness:
+            if args.task == 'exchange':
+                export_exchange(args.witness, case['root'], result.solution, summary['best_objective'], exterior)
+            else:
+                export_witness(args.witness, env.problem, result.solution, expected_size=summary['best_objective'])
         print(args.out, summary['initial_objective'], summary['best_objective'], summary['stop_reason'])
         return
     if not args.seconds or args.seconds <= 600 or not args.steps or args.steps < 1:

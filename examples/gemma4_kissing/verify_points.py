@@ -1,9 +1,10 @@
-"""Blockwise exact signed pair checks for the explicit kissing witnesses through 41D."""
+"""Exact signed pair checks for integer or quadratic kissing witnesses."""
 from math import isqrt
 from pathlib import Path
 import sys
 
 import numpy as np
+from extremal import get_problem
 from extremal.exact import psd_rank
 
 
@@ -11,13 +12,26 @@ def verify(path):
     if not __debug__:
         raise RuntimeError('Verification requires Python assertions')
     with np.load(path, allow_pickle=False) as z:
+        assert len(z.files) == len(set(z.files)) and z['dimension'].ndim == 0
         d = int(z['dimension'])
-        if d > 41:
-            raise ValueError('Use the separate construction notes for dimensions above 41')
+        if set(z.files) == {'dimension', 'a', 'b', 'r'}:
+            a, b, r = z['a'], z['b'], z['r']
+            assert r.ndim == 0 and all(v.dtype.kind == 'i' for v in (z['dimension'], a, b, r))
+            assert len(a) and a.shape == b.shape == (len(a), d)
+            problem = get_problem('kissing_number', dimension=d, radicand=int(r))
+            assert problem.verify(np.hstack((a, b)).tolist())
+            return d, len(a), len(a) * (len(a) - 1) // 2
+        if set(z.files) != {'dimension', 'points', 'metric'}:
+            raise ValueError('expected explicit points or quadratic coordinates. Use p48.py for shell files')
+        assert z['dimension'].dtype.kind == 'i'
         x, g = z['points'], z['metric']
-    assert 1 <= d <= 41 and x.shape[1] == d and g.shape == (d, d)
+    assert d >= 1 and x.ndim == 2 and len(x) and g.shape == (x.shape[1], x.shape[1])
     assert x.dtype.kind == g.dtype.kind == 'i'
-    assert -1000 <= x.min() and x.max() <= 1000 and -100 <= g.min() and g.max() <= 100
+    if (d > 41 or x.shape[1] != d or x.min() < -1000 or x.max() > 1000
+            or g.min() < -100 or g.max() > 100):
+        problem = get_problem('kissing_number', dimension=d, metric=g.tolist())
+        assert problem.verify(x.tolist())
+        return d, len(x), len(x) * (len(x) - 1) // 2
     assert psd_rank(g.tolist()) == d
     dual = x.astype('i4') @ g.astype('i4')
     norms = (dual.astype('i8') * x).sum(axis=1)
@@ -52,6 +66,6 @@ def verify(path):
 
 if __name__ == '__main__':
     if len(sys.argv) == 1:
-        raise SystemExit('Pass one or more explicit witness NPZ paths through dimension 41')
+        raise SystemExit('Pass one or more integer or quadratic witness NPZ paths')
     for filename in sys.argv[1:]:
         print(Path(filename).name, *verify(filename), flush=True)

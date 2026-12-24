@@ -17,7 +17,7 @@ hf download rl-bandit-lab/extremal salem_spencer.parquet \
   gemma4_ssset/rules/train.parquet gemma4_ssset/rules/val.parquet \
   gemma4_ssset/roots/train.parquet gemma4_ssset/repairs/train.parquet \
   gemma4_ssset/repair_exclusions.parquet gemma4_ssset/manifest.json --repo-type dataset \
-  --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir "$DATA"
+  --revision 161882f083ca37b65a8cd8ee2f5bccd79b3e46f5 --local-dir "$DATA"
 python generate_data.py \
   --witnesses "$DATA/salem_spencer.parquet" \
   --exclusions "$DATA/gemma4_ssset/repair_exclusions.parquet" \

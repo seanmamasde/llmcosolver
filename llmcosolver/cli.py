@@ -192,8 +192,15 @@ def main():
     s.add_argument("--context", type=int, default=8192)
     s.add_argument("--new-tokens", type=int)
     s.add_argument("--output", type=Path, help="Write the summary, nodes, and any full-tree pointer to this JSON file")
+    s.add_argument("--witness", type=Path, help="Export a complete geometric solution to a new .npz file")
     s.add_argument("--trace-dir", type=Path, help="Keep every full tree here, including no-hit runs. By default, "
                    "improved and interrupted runs use search-trees beside --output or in the user's llmcosolver state directory.")
+    export = sub.add_parser('export-witness', help='Export an existing exact geometry result without inference')
+    export.add_argument('--input', type=Path, required=True, help='Result JSON or previously checked NPZ')
+    export.add_argument('--output', type=Path, required=True, help='New NPZ certificate')
+    export.add_argument('--problem', choices=['kissing_number', 'equiangular_lines'])
+    export.add_argument('--dimension', type=int, help='Ambient dimension if absent from the result')
+    export.add_argument('--pool', type=Path, help='Original pool JSON for a coordinate search')
     v = sub.add_parser("validate-data")
     v.add_argument("directory", type=Path)
     v.add_argument("--limit", type=int)
@@ -215,6 +222,22 @@ def main():
     t.add_argument("--resume", type=Path)
     t.add_argument("--inspect", action="store_true")
     args = parser.parse_args()
+    if args.command == 'export-witness':
+        from .witness import check_destination, export_result, repack_witness
+
+        check_destination(parser, args.output, args.input)
+        try:
+            if args.input.suffix == '.npz':
+                if args.pool or args.problem or args.dimension is not None:
+                    parser.error('NPZ repacking takes only --input and --output')
+                repack_witness(args.input, args.output)
+            else:
+                pool = read_json_input(args.pool)[0] if args.pool else None
+                export_result(read_json_input(args.input)[0], args.output, problem=args.problem,
+                              dimension=args.dimension, pool=pool)
+        except (KeyError, ValueError, TypeError, OSError, OverflowError) as error:
+            parser.error(str(error))
+        return
     if args.command == "train":
         from .experiment import inspect_training, train
 
@@ -278,6 +301,13 @@ def main():
         if args.input:
             parser.error(str(error))
         raise
+    if args.witness:
+        from .witness import check_destination, export_witness
+
+        problem = env.domain.problem if isinstance(env, ConstructionEnv) else getattr(env, 'problem', None)
+        if getattr(problem, 'name', None) not in ('kissing_number', 'equiangular_lines'):
+            parser.error('--witness requires a geometric problem')
+        check_destination(parser, args.witness, args.output)
     pool_spec = getattr(getattr(env, "domain", None), "to_spec", None)
     if callable(pool_spec) and "pool_spec" not in root:
         root["pool_spec"] = pool_spec()
@@ -335,4 +365,6 @@ def main():
     pointer = {"trace": trace.archive} if trace.archive is not None else {}
     if args.output:
         private_json(args.output, {"summary": payload, "nodes": result.trace(), **pointer})
+    if args.witness:
+        export_witness(args.witness, problem, result.solution, expected_size=payload['best_objective'])
     print(json.dumps({**payload, **pointer}, indent=2))

@@ -11,7 +11,7 @@ import numpy as np
 
 from extremal import Pool, get_problem
 from extremal.exact import matrix_rank
-from llmcosolver import long_search
+from llmcosolver import export_witness, long_search
 from llmcosolver.geometry_repair import RepairEnv
 from coordinate_candidates import candidates, plane_extensions
 from verify_witness import verify
@@ -126,8 +126,7 @@ def main():
     else:
         result = dict(best=info['initial'], witness=env.best_solution())
     rows = result.pop('witness')
-    if len(rows) != result['best'] or not env.domain.problem.verify(rows):
-        raise ValueError('invalid endpoint')
+    export_witness(args.out/'witness.npz', env.domain.problem, rows, expected_size=result['best'])
     summary = dict(info, **result, rank=matrix_rank(rows), pairs=len(rows)*(len(rows)-1)//2)
     with (args.out/'result.json').open('x') as f:
         json.dump(dict(summary, witness=rows, parameters=env.domain.problem.parameters()), f, indent=2)

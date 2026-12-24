@@ -22,11 +22,11 @@ Use `--dimension 68 --extension` for the **344 to 348** experiment. Use `--dimen
 | 68 | 378 | 68 | 1/9 | [d68.npz](witnesses/d68.npz) |
 | 68, extension only | 344 | 68 | 1/9 | [d68-parent.npz](witnesses/d68-parent.npz) |
 
-The first twelve inputs embed one [Taylor system](https://arxiv.org/abs/1801.04502). The unused axes allow lifts. Group these inputs together for data splits. The rank-67 example is the section of the rank-68 [plane construction](https://github.com/seanmamasde/extremal/blob/86f71e63fdb2b0fd5abeafa0d356c79ceeaed2b1/extremal/problems/equiangular_lines/README.md#plane-construction) with the last coordinate zero. These are available starting sizes. The [results table](README.md#construction-results) counts gains over historical comparisons separately.
+The first twelve inputs embed one [Taylor system](https://arxiv.org/abs/1801.04502). The unused axes allow lifts. Group these inputs together for data splits. The rank-67 example is the section of the rank-68 [plane construction](https://github.com/seanmamasde/extremal/blob/b4e20a5d5efbd600b2782d60e85fbd12621a4df1/extremal/problems/equiangular_lines/README.md#plane-construction) with the last coordinate zero. These are available starting sizes. The [results table](README.md#construction-results) counts gains over historical comparisons separately.
 
 ## CPU check and extension
 
-Install both Python 3.12 packages using the [setup guide](../../docs/inference.md#install-both-packages). The verifier checkout used here is `86f71e63fdb2b0fd5abeafa0d356c79ceeaed2b1`. Run the following commands from the **llmcosolver checkout** with the environment active. Each `--out` must be a new directory.
+Install both Python 3.12 packages using the [setup guide](../../docs/inference.md#install-both-packages). The verifier checkout used here is `b4e20a5d5efbd600b2782d60e85fbd12621a4df1`. Run the following commands from the **llmcosolver checkout** with the environment active. Each `--out` must be a new directory.
 
 ```bash
 export PYTHONPATH="$PWD:$PWD/../extremal${PYTHONPATH:+:$PYTHONPATH}"
@@ -39,7 +39,7 @@ python "$E/coordinate_search.py" --dimension 68 --mode check --out runs/eql-chec
 
 The deterministic extension check starts from `d68-parent.npz` alone. It generates 64 legal additions and 86 alternatives requiring removals. Greedy ADD reaches 348, rank 68, with all 60,378 pairs checked. The [348-line example](witnesses/d68-extension.npz) is a separate certificate. A search can return different lines. A 348-line outcome stays below the 378-line construction.
 
-[coordinate_inputs.py](coordinate_inputs.py) can regenerate the input directory, using the included 68D plane files as seeds. The default checked-in inputs are also available in the [Hub dataset](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/af3605c4757421525108a036942e7ffb4f1aa5f2/extensions/equiangular_lines/coordinates). Use `--inputs PATH` to choose an input directory. Preserve the supplied metric, as coordinate width can exceed rank.
+[coordinate_inputs.py](coordinate_inputs.py) can regenerate the input directory, using the included 68D plane files as seeds. The default checked-in inputs are also available in the [Hub dataset](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/161882f083ca37b65a8cd8ee2f5bccd79b3e46f5/extensions/equiangular_lines/coordinates). Use `--inputs PATH` to choose an input directory. Preserve the supplied metric, as coordinate width can exceed rank.
 
 ```bash
 python "$E/coordinate_inputs.py" runs/eql-inputs
@@ -48,7 +48,7 @@ python "$E/verify_witness.py" runs/eql-inputs/*.npz
 
 ## Run the model
 
-Use the [coordinate/tune72 adapter](https://huggingface.co/rl-bandit-lab/gemma4_equiangular/tree/abe481f4efa1e4f5b7c6a37a346dc88364a59dea/coordinate/tune72) directly on the [raw Gemma 4 26B A4B base](https://huggingface.co/google/gemma-4-26B-A4B/tree/24548b62aa021d562695c04aaf7758a1ea47990b). This is a single FP32 LoRA on a BF16 base. It uses the A-L menu grammar and needs no prior adapter merge. The sign-by-sign JSON policy has its own [instructions](README.md#sign-construction-and-repair). `BlockPolicy` here supplies a shared letter scorer. The runner checks both coordinate adapter files before loading weights.
+Use the [coordinate/tune72 adapter](https://huggingface.co/rl-bandit-lab/gemma4_equiangular/tree/03436fe36a636516b68f97355510108d2cd7be24/coordinate/tune72) directly on the [raw Gemma 4 26B A4B base](https://huggingface.co/google/gemma-4-26B-A4B/tree/24548b62aa021d562695c04aaf7758a1ea47990b). This is a single FP32 LoRA on a BF16 base. It uses the A-L menu grammar and needs no prior adapter merge. The sign-by-sign JSON policy has its own [instructions](README.md#sign-construction-and-repair). `BlockPolicy` here supplies a shared letter scorer. The runner checks both coordinate adapter files before loading weights.
 
 On a compatible CUDA host install [the GPU dependencies](requirements-gpu.txt) in a compatible environment. Use an account with access to the lab model. If the base is already present, set `GEMMA_BASE` to that snapshot and skip its download.
 
@@ -57,7 +57,7 @@ E=examples/gemma4_equiangular
 export GEMMA_BASE="$PWD/assets/gemma4-base"
 export TUNE72="$PWD/assets/eql/coordinate/tune72"
 hf download google/gemma-4-26B-A4B --revision 24548b62aa021d562695c04aaf7758a1ea47990b --local-dir "$GEMMA_BASE"
-hf download rl-bandit-lab/gemma4_equiangular --revision abe481f4efa1e4f5b7c6a37a346dc88364a59dea --include 'coordinate/tune72/*' --local-dir assets/eql
+hf download rl-bandit-lab/gemma4_equiangular --revision 03436fe36a636516b68f97355510108d2cd7be24 --include 'coordinate/tune72/*' --local-dir assets/eql
 python "$E/coordinate_search.py" --dimension 68 --extension --mode model \
   --base "$GEMMA_BASE" --adapter "$TUNE72" --seed 681414 \
   --horizon 128 --batch-size 64 --expansions 4096 --seconds 1200 --out runs/eql-344
@@ -69,7 +69,7 @@ The [Slurm template](coordinates.sbatch) uses the same defaults. Submit from the
 sbatch examples/gemma4_equiangular/coordinates.sbatch --dimension 68 --extension
 ```
 
-For ordinary search, omit `--extension` and choose any dimension from 55 to 68. Each model call ranks one menu of up to 12 legal actions. The search covers all root actions, expands up to 12 siblings and charges one turn for each ADD, REMOVE or STOP. The context limit is 4,096 tokens. `pool.json.gz` stores the seeded finite bank and selected IDs. Model mode also records `events.jsonl.gz`. Each run writes `result.json` with the best coordinates, rank, metric, angle and search settings. Keep run outputs in your working directory.
+For ordinary search, omit `--extension` and choose any dimension from 55 to 68. Each model call ranks one menu of up to 12 legal actions. The search covers all root actions, expands up to 12 siblings and charges one turn for each ADD, REMOVE or STOP. The context limit is 4,096 tokens. `pool.json.gz` stores the seeded finite bank and selected IDs. Model mode also records `events.jsonl.gz`. Each run writes `result.json` with the best coordinates, rank, metric, angle and search settings. The separate `witness.npz` contains only the integer coordinate certificate. Check it with `python examples/gemma4_equiangular/verify_witness.py runs/eql-greedy/witness.npz` from the solver checkout. See [NPZ export](../../docs/geometry.md#export-a-witness) to convert an earlier result. Keep the other run outputs in your working directory.
 
 ## Candidate scope
 

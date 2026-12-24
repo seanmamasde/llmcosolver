@@ -66,6 +66,10 @@ python examples/gemma4_kissing/exchange_cases.py "$K/exchange/codes" ../runs/cas
 
 `verify_training.py` compares all serialized supervised Gram examples to exact trajectory replays. Compare regenerated JSON after decompression because gzip headers can differ. The local clique search can vary with the runtime. The historical exchange case bank has 64 cases. Only 8 of them are selected for the fixed transfer evaluation. The 6 validation probes use separate examples.
 
+## Export a certificate
+
+Use [`--witness PATH.npz`](../../docs/geometry.md#export-a-witness) with `gram infer` or `exchange infer`. This exports the best complete point set in the integer coordinate format. For transfer, the patch and the fixed exterior must both be available. The [standalone checker](verify_points.py) verifies the exported directions and reports their count.
+
 ## Restore a complete transfer witness
 
 The `exchange verify` and `exchange infer` commands perform this check for transfer cases. For a transfer case in the original `cases_v1.json`, match the case ID, `stock_sha256` and patch ID to the saved result. The `released` indices refer to the original explicit stock. `exchange_cases.materialize(code, case, env)` restores the unmodified exterior plus selected patch directions. Use `extremal.problems.kissing_number.layers.load_layers` and `verify_layers` for these signed-layer stocks. Retain the exact input, full solution and computed size. A successful recovery can merely restore the starting construction. [Contribution checklist](../../CONTRIBUTING.md)

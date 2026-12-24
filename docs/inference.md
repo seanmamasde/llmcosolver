@@ -7,7 +7,7 @@ Choose [Salem-Spencer sets](#salem-spencer-sets), [kissing numbers](#kissing-num
 Use Python 3.12 on Linux. Run all commands on this page from the **parent of the two checkouts**, in the same shell. Use an allocated compute host for builds, training or large runs. Use an account with access to the repositories. If GitHub asks for authentication, run `gh auth login` and `gh auth setup-git` first.
 
 ```bash
-export REV=publication-review-20261213
+export REV=main
 git clone --branch "$REV" https://github.com/seanmamasde/extremal.git extremal
 git clone --branch "$REV" https://github.com/seanmamasde/llmcosolver.git llmcosolver
 python3.12 -m venv .venv
@@ -71,7 +71,7 @@ Sign in with an account that has read access to the private `rl-bandit-lab` [dat
 hf auth login
 export EXTREMAL_DATA_DIR="$PWD/data"
 hf download rl-bandit-lab/extremal salem_spencer.parquet kissing_number.parquet equiangular_lines.parquet \
-  --repo-type dataset --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir "$EXTREMAL_DATA_DIR"
+  --repo-type dataset --revision 161882f083ca37b65a8cd8ee2f5bccd79b3e46f5 --local-dir "$EXTREMAL_DATA_DIR"
 python - <<'PY'
 from extremal import load_witnesses
 for name in ('salem_spencer', 'kissing_number', 'equiangular_lines'):
@@ -105,7 +105,7 @@ hf download rl-bandit-lab/gemma4_ssset \
   sft/adapter_config.json sft/adapter_model.safetensors \
   sft/tokenizer.json sft/tokenizer_config.json sft/chat_template.jinja \
   rl/checkpoint-910/adapter_config.json rl/checkpoint-910/adapter_model.safetensors \
-  --revision 2e68b1a8949dc7ec6525fcb3c8f98819180876cd --local-dir assets/ssset
+  --revision fbac53d0ec82b09fb9c4c120ac360983d41bd7d5 --local-dir assets/ssset
 python llmcosolver/examples/gemma4_ssset/infer.py --base "$BASE" --adapters assets/ssset \
   --checkpoint 910 --n 9 --expansions 8 --seed 17 --out runs/ssset-model.json
 ```
@@ -138,7 +138,7 @@ For training data, the [kissing example](../examples/gemma4_kissing/README.md) r
 
 For whole-line ADD and REMOVE menus in dimensions 55 through 68, see the [coordinate guide](../examples/gemma4_equiangular/COORDINATES.md). It includes the 344 to 348 example, per-dimension inputs and a separate coordinate adapter. The sign policy below uses a different action space.
 
-Use the [release manifest](../examples/gemma4_equiangular/release.json). The `code` field records historical experiment commits. The `data` and `models` pins select the review snapshots. `download` fetches the full evaluation bundle, including the archived training state. The evaluator checks file hashes and does not load the optimizer. The following command verifies the 52 fixed held-out cases from 26 unique roots on CPU.
+Use the [release manifest](../examples/gemma4_equiangular/release.json). The `code` field records historical experiment commits. The `data` and `models` pins select the matching lab releases. `download` fetches the full evaluation bundle, including the archived training state. The evaluator checks file hashes and does not load the optimizer. The following command verifies the 52 fixed held-out cases from 26 unique roots on CPU.
 
 ```bash
 python -m pip install -r llmcosolver/examples/gemma4_equiangular/requirements-gpu.txt
@@ -164,9 +164,9 @@ If you already downloaded the evaluation bundle, skip the two downloads below. F
 
 ```bash
 hf download rl-bandit-lab/gemma4_equiangular eval_results/round-625.json \
-  --revision 77fcabf43cddcc8ad877e86512fcd82edf40c8af --local-dir assets/eql/models
+  --revision 03436fe36a636516b68f97355510108d2cd7be24 --local-dir assets/eql/models
 hf download rl-bandit-lab/extremal gemma4_equiangular/probes/master.json --repo-type dataset \
-  --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir assets/eql/data
+  --revision 161882f083ca37b65a8cd8ee2f5bccd79b3e46f5 --local-dir assets/eql/data
 RESULTS=assets/eql/models/eval_results/round-625.json
 python - "$RESULTS" <<'PY'
 import json, sys

@@ -801,7 +801,7 @@ Run from this directory with the [base model and data](../../docs/inference.md) 
 ```bash
 export M="$PWD/../../../assets/ssset"
 export STEP=1060
-hf download rl-bandit-lab/gemma4_ssset --revision 2e68b1a8949dc7ec6525fcb3c8f98819180876cd --local-dir "$M"
+hf download rl-bandit-lab/gemma4_ssset --revision fbac53d0ec82b09fb9c4c120ac360983d41bd7d5 --local-dir "$M"
 (cd "$M" && sha256sum -c SHA256SUMS)
 REF=$(mktemp -d /tmp/ssset.XXXXXXXX)
 python infer.py --base "$BASE_MODEL" --adapters "$M" --merge-out "$REF/merged"

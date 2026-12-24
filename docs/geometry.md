@@ -9,9 +9,9 @@ The full downloads below use about 13 GB before the pretrained model and scratch
 ```bash
 hf auth login
 export EXTREMAL_DATA_DIR="$PWD/data"
-hf download rl-bandit-lab/extremal --repo-type dataset --revision a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70 --local-dir data
-hf download rl-bandit-lab/gemma4_kissing --revision 0e0efb868eb62ee2fb5f31c4fcc0e2761337e9cb --local-dir assets/kissing
-hf download rl-bandit-lab/gemma4_equiangular --revision 77fcabf43cddcc8ad877e86512fcd82edf40c8af --local-dir assets/lines
+hf download rl-bandit-lab/extremal --repo-type dataset --revision 161882f083ca37b65a8cd8ee2f5bccd79b3e46f5 --local-dir data
+hf download rl-bandit-lab/gemma4_kissing --revision d64af7d30ca08f3576253adf1746da7191283f8f --local-dir assets/kissing
+hf download rl-bandit-lab/gemma4_equiangular --revision 03436fe36a636516b68f97355510108d2cd7be24 --local-dir assets/lines
 (cd data && sha256sum -c SHA256SUMS)
 (cd assets/kissing && sha256sum -c SHA256SUMS)
 (cd assets/lines && sha256sum -c SHA256SUMS)
@@ -55,6 +55,36 @@ INDEX=$(python -c 'import json; print(json.load(open("runs/gram.json"))["trace"]
 python -m llmcosolver.inspect_search_trace "$INDEX" --environment-factory llmcosolver.kissing_gram:environment
 ```
 
+## Export a witness
+
+Use matching checkouts of both repositories. A fresh `.npz` path keeps the mathematical certificate separate from the JSON report and the tree. These commands use small CPU examples and run from the parent of the checkouts.
+
+```bash
+mkdir -p runs
+python -m llmcosolver search --problem kissing_number --mode gram --dimension 3 \
+  --policy greedy --horizon 8 --expansions 4 --children 2 --seed 17 \
+  --output runs/gram-report.json --witness runs/points.npz
+python llmcosolver/examples/gemma4_kissing/verify_points.py runs/points.npz
+python -m llmcosolver search --problem equiangular_lines --dimension 3 --mode seidel \
+  --alpha 1/3 --policy greedy --horizon 8 --expansions 4 --children 2 --seed 17 \
+  --witness runs/lines.npz
+python llmcosolver/examples/gemma4_equiangular/verify_witness.py runs/lines.npz
+```
+
+Add `--witness PATH.npz` to a `geometry_policy.py ... infer` command for a trained policy. Exchange transfer cases require the matching complete stock. The exporter restores the fixed exterior and expands signed layers. The [coordinate runner](../examples/gemma4_equiangular/COORDINATES.md) always creates `witness.npz` in its new output directory. The Python entry point is `llmcosolver.export_witness(path, problem, solution, expected_size=size)`.
+
+For an existing result, export without a model. The input can also be a single Gram or Seidel record from an evaluation file's `results` list. A generic Gram or Seidel summary needs its ambient dimension. A coordinate summary without parameters requires the original `--pool` to identify its metric. A patch selection alone is insufficient.
+
+```bash
+python -m llmcosolver export-witness --input runs/gram-report.json --dimension 3 --output runs/another.npz
+python -m llmcosolver export-witness --input llmcosolver/examples/gemma4_kissing/witnesses/d54.npz \
+  --output runs/d54.npz
+```
+
+JSON export checks the solution and objective. Integer coordinates use `points`, `metric` and `dimension`. Equiangular lines also carry `cosine_denominator` and `equations` for redundant axes. Rational Gram and reciprocal-angle Seidel matrices use a basis with its exact inverse Gram metric. This line format requires a fixed cosine `1/q` with an integer `q > 1`. Other angles, empty solutions and coordinates that cannot fit signed 64-bit storage are rejected. The quadratic kissing format stores `a`, `b`, `r` and `dimension`, with directions `a + b*sqrt(r)`. No model ID, seed, prompt, log or source path enters these arrays.
+
+An NPZ input repacks a previously checked certificate, including the [factored line](../examples/gemma4_equiangular/witnesses/README.md) and [P48p](../examples/gemma4_kissing/witnesses/README.md) formats. This checks the field list, integer storage and round trip. It does not validate the geometry or establish how the construction was obtained. Keep the shared shell with its dimension files. Use the corresponding checker and retain attribution, scope and run records separately.
+
 ## Train or extend a policy
 
 The model's `recipes/sft.json` and `recipes/rl.json` contain the observed seeds, batch sizes, group decisions, loss settings and budgets. Each stage uses eight ranks on one node. For RL use one Slurm step with all eight GPUs visible to `torchrun` and the allocation job ID in the step cgroup. Keep `--seconds` within the allocation time remaining. The trainer reserves 600 seconds for shutdown plus admission time for scheduled evaluations. Use separate fresh outputs for each task. This entry point writes local metrics with online tracking disabled.
@@ -71,7 +101,7 @@ torchrun --standalone --nproc_per_node=8 llmcosolver/examples/geometry_policy.py
   --sft runs/gram-sft/adapter --scratch "$SCRATCH"
 ```
 
-Check `finished.json` for completion before starting the next stage. Omit `--sft` to start fresh RL from the published SFT. For the other two tasks use the exact model and data paths shown under `verify`, adjust the two step counts using the table and choose fresh paths. SFT uses full batches after a seeded shuffle. The final partial batch is omitted. For exchange the supervised and group RL action formats use patch-local IDs. For lines the first 559 rounds sample strict-jammed trajectories from `sft/`, then use `repair_cycles/` through round 874. The portable run uses the final dimension-18 evaluation schedule. The historical evaluation settings at rounds 420, 470, 559, 599, 676 and 765 are preserved separately under `probes/history/`. They change comparisons and runtime. Online rollouts are sampled again during training. Only the final two rotating slots per rank survived in these geometry runs.
+Check `finished.json` for completion before starting the next stage. Omit `--sft` to start fresh RL from the published SFT. For the other two tasks use the exact model and data paths shown under `verify`, adjust the two step counts using the table and choose fresh paths. SFT uses full batches after a seeded shuffle. The final partial batch is omitted. For exchange the supervised and group RL action formats use patch-local IDs. For lines the first 559 rounds sample strict-jammed trajectories from `sft/`, then use `repair_cycles/` through round 874. The portable run uses the final dimension-18 evaluation schedule. The historical evaluation settings at rounds 420, 470, 559, 599, 676 and 765 are preserved separately under `probes/history/`. They change comparisons and runtime. Online rollouts are sampled during training and are excluded from the Hub snapshot.
 
 Monitor `tail -f runs/gram-rl/metrics.jsonl`. Check `groups/complete`, `groups/informative`, `samples/policy_examples`, `teacher/selected_actions` and `update*/optimizer_steps`. Inspect `checkpoint.json`, `adapter/` and `probes/` separately. To continue your own interrupted RL run, use the same output, base, SFT, data, settings and scratch path with a higher absolute round limit. Use `latest.pt` only from a trusted run. Historical `training_state/` archives retain Adam moments and trainable tensors. Machine paths have been normalized. The original runtime and reference identity checks still apply, so moving these archives into a fresh run directory is not a supported automatic resume. Use the exported adapters for inference and the [new-problem walkthrough](new-problem.md) for custom training.
 

@@ -2,7 +2,7 @@
 
 [Comparison table](../README.md#construction-results) · [Checksums](SHA256SUMS) · [Explicit pair checker](../verify_points.py) · [P48p decoder](../p48.py) · [Sources and notices](SOURCES.md)
 
-The table links one result file per dimension. Use **Download raw file** on GitHub or a checkout of the review branch. All numerical arrays use integer storage and load with `numpy.load(path, allow_pickle=False)`. The examples below run from `examples/gemma4_kissing` after [installing the paired packages](../../../docs/inference.md#install-both-packages). No weights or training data are needed. Run large checks on a compute host with Python assertions enabled.
+The table links one result file per dimension. Use **Download raw file** on GitHub or a checkout of `main`. All numerical arrays use integer storage and load with `numpy.load(path, allow_pickle=False)`. The examples below run from `examples/gemma4_kissing` after [installing the paired packages](../../../docs/inference.md#install-both-packages). No weights or training data are needed. Run large checks on a compute host with Python assertions enabled.
 
 ## Explicit points in dimensions 32, 39 and 41
 
@@ -45,7 +45,7 @@ Use the metric $G$ on the first 48 coordinates. `shell` in [p48.py](../p48.py) r
 
 For **49-53**, the arrays `owners` and `labels` specify the replacements directly. Normalize each `tail_lines` row in `tail_metric` to obtain $u_i$. Add both signs of every unit tail direction with zero head.
 
-For **54-59**, `selected` is a little-endian packed mask per line. Multiply each selected row of `local` on the right by `transforms[i]`. The result is the signed owner for line $i$. `retired` gives the additional deletions. `reserved` lists heads excluded from ordinary ownership. The tail with index `lines[i]` is the corresponding row of $(a+b\sqrt r)/\sqrt n$ in the diagonal metric `w`. The 54D and 55D tails live in six- and seven-dimensional subspaces of eight stored coordinates. Every row of `pure` contributes its normalized direction with a zero head.
+For **54-59**, `selected` is a little-endian packed mask per line. Only rows used by at least one mask are stored in `local`. The two signs of a tail line share one stored representative. Multiply each selected row of `local` on the right by `transforms[i]`. The result is the signed owner for line $i$. `retired` gives the additional deletions. `reserved` lists heads excluded from ordinary ownership. The tail with index `lines[i]` is the corresponding row of $(a+b\sqrt r)/\sqrt n$ in the diagonal metric `w`. The 54D and 55D tails live in six- and seven-dimensional subspaces of eight stored coordinates. Every row of `pure` contributes its normalized direction with a zero head.
 
 Each extra family `minuscule`, `tetrahedral`, `cube` or `weighted` contributes one point per paired row $h,z$ in its `_head` and `_z` arrays. Interpret `_b` as a numerator and denominator giving $B$. Set $A=1-B\lVert z\rVert^2$ using the tail metric. The point is $(\sqrt{A/6}\,h,\sqrt B\,z)$. Where available, `_a` records $A$ explicitly in the same fraction format. These formulas also specify the points without any rounding.
 

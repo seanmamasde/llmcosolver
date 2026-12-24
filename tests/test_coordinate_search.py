@@ -40,6 +40,20 @@ def test_all_coordinate_starts(example, d):
     assert env.domain.feasible(env.state.selected)
 
 
+def test_coordinate_cli_writes_standalone_witness(example, tmp_path, monkeypatch):
+    import json
+    import sys
+
+    out = tmp_path / 'run'
+    monkeypatch.setattr(sys, 'argv', ['coordinate_search.py', '--dimension', '68', '--extension',
+                                      '--mode', 'greedy', '--out', str(out)])
+    example.main()
+    assert example.verify(out / 'witness.npz') == (68, 348, 9)
+    assert json.loads((out / 'result.json').read_text())['best'] == 348
+    with np.load(out / 'witness.npz', allow_pickle=False) as z:
+        assert set(z.files) == {'dimension', 'cosine_denominator', 'points', 'metric', 'equations'}
+
+
 def test_modular_kernel(example):
     from coordinate_candidates import kernel_flip
     rng = np.random.default_rng(11)

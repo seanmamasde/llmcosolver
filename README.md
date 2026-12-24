@@ -6,7 +6,7 @@ LLMCoSolver explores trees of feasible edits using language models and [extremal
 
 ## Construction results
 
-Select a problem to see its full table or an example value to open the witness. The three tables cover **979 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
+Select a problem to see its full table or an example value to open the witness. [Export a geometry witness](docs/geometry.md#export-a-witness) from a new search or a saved result. The three tables cover **979 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
 
 | Results and witnesses | Entries | Example | Earlier comparison | This work | Change |
 | --- | ---: | --- | ---: | ---: | ---: |

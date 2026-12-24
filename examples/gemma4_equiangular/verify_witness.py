@@ -15,11 +15,19 @@ def explicit(z):
     x, g, equations = (z[k] for k in ('points', 'metric', 'equations'))
     d, q = int(z['dimension']), int(z['cosine_denominator'])
     n, width = x.shape
-    assert q > 1 and g.shape == (width, width) and np.array_equal(g, g.T)
+    assert n and 0 < d <= width and q > 1 and g.shape == (width, width) and np.array_equal(g, g.T)
     assert equations.shape == (width - d, width)
     assert matrix_rank(equations.tolist()) == width - d
-    assert all(-1000 <= a.min() and a.max() <= 1000 for a in (x, g))
-    assert width <= 1100 and (not len(equations) or abs(equations.astype('i8')).max() < 1000)
+    if (width > 1100 or any(a.min() < -1000 or a.max() > 1000 for a in (x, g))
+            or (equations.size and (equations.min() < -1000 or equations.max() > 1000))):
+        from extremal import get_problem
+
+        problem = get_problem('equiangular_lines', dimension=d, alpha=f'1/{q}', metric=g.tolist())
+        wide = x.astype(object)
+        norms = ((wide @ g) * wide).sum(axis=1)
+        assert norms[0] > 0 and (n == 1 or norms[0] % q == 0) and (norms == norms[0]).all()
+        assert not (wide @ equations.T).any() and problem.verify(x.tolist())
+        return n
     assert not (x.astype('i8') @ equations.T).any()
     # Isolated coordinates are positive diagonal entries. Check the coupled block exactly.
     active = np.flatnonzero(np.any(g != np.diag(g.diagonal()), axis=1))
@@ -29,7 +37,7 @@ def explicit(z):
     x = x.astype('f8')
     dual = x @ g.astype('f8')
     norm = int(dual[0] @ x[0])
-    assert norm > 0 and norm % q == 0
+    assert norm > 0 and (n == 1 or norm % q == 0)
     for i in range(0, n, 512):
         block = dual[i:i + 512] @ x[i:].T
         assert (block.diagonal() == norm).all()
@@ -144,6 +152,9 @@ def verify(path):
     if not __debug__:
         raise RuntimeError('Verification requires Python assertions')
     with np.load(path, allow_pickle=False) as z:
+        expected = {'points', 'metric', 'equations'} if 'points' in z else {'phase_bits', 'body', 'pure_signs'}
+        assert len(z.files) == 5 and set(z.files) == expected | {'dimension', 'cosine_denominator'}
+        assert z['dimension'].ndim == z['cosine_denominator'].ndim == 0
         assert all(z[k].dtype.kind == 'i' or (k == 'phase_bits' and z[k].dtype == np.uint8) for k in z.files)
         count = explicit(z) if 'points' in z else factored(z)
         return int(z['dimension']), count, int(z['cosine_denominator'])

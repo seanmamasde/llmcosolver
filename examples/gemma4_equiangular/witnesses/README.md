@@ -2,7 +2,7 @@
 
 [Comparison table](../README.md#construction-results) · [Checker](../verify_witness.py) · [SHA-256 manifest](SHA256SUMS)
 
-Each `dN.npz` describes one set of real lines in at most N dimensions. The [55-68D starting systems](../COORDINATES.md) include Taylor embeddings at dimensions 55 through 66 and the plane systems in 67 and 68. Only dimensions with an increase over the historical comparison appear in the main table. The [second example in 68D](d68-extension.npz) preserves the order of the 344-line input followed by its four additions. Select **Download raw file** in GitHub or use a checkout of the review branch. No model, data token or original search log is required.
+Each `dN.npz` describes one set of real lines in at most N dimensions. The [55-68D starting systems](../COORDINATES.md) include Taylor embeddings at dimensions 55 through 66 and the plane systems in 67 and 68. Only dimensions with an increase over the historical comparison appear in the main table. The [second example in 68D](d68-extension.npz) preserves the order of the 344-line input followed by its four additions. Select **Download raw file** in GitHub or use a checkout of `main`. No model, data token or original search log is required.
 
 From the solver checkout with the [paired packages installed](../../../docs/inference.md#install-both-packages), run
 

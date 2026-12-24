@@ -8,7 +8,7 @@ The table covers **293 dimensions**. Select a count in **This work** to open its
 
 **Dimensions 67 and 68.** The historical comparison embeds the rank-43 [Taylor construction](https://arxiv.org/html/1801.04502v2#S3.SS1) at absolute cosine 1/7. The [364-line](witnesses/d67.npz) and [378-line](witnesses/d68.npz) witnesses use a [finite-plane construction](https://github.com/seanmamasde/extremal/blob/publication-review-20261213/extremal/problems/equiangular_lines/README.md#plane-construction) at 1/9. The 364 lines form the last-coordinate-zero section of the 378. A separate [348-line example](witnesses/d68-extension.npz) adds four lines to a [rank-68, 344-line parent](witnesses/d68-parent.npz) at 1/9. The table counts dimension 68 once.
 
-[Coordinate search and starting witnesses for every dimension from 55 to 68](COORDINATES.md)
+[Coordinate search and starting witnesses for every dimension from 55 to 68](COORDINATES.md) · [Export a witness from a coordinate or sign policy](../../docs/geometry.md#export-a-witness)
 
 The other 291 rows preserve the project's recorded comparisons. They include direct deductions and embeddings as well as published constructions. See [Greaves, Koolen, Munemasa and Szollosi](https://arxiv.org/html/1403.2155v3#S2) for background on the large families. The gains below use the historical comparisons. They do not establish current worldwide priority.
 

@@ -7,7 +7,7 @@
   "data": {
     "repo": "rl-bandit-lab/extremal",
     "repo_type": "dataset",
-    "revision": "a8a6ed758b704ccfbc6344fbdd9e8dc468f31f70",
+    "revision": "161882f083ca37b65a8cd8ee2f5bccd79b3e46f5",
     "patterns": [
       "equiangular_lines.parquet",
       "gemma4_equiangular/*"
@@ -16,7 +16,7 @@
   "models": {
     "repo": "rl-bandit-lab/gemma4_equiangular",
     "repo_type": "model",
-    "revision": "77fcabf43cddcc8ad877e86512fcd82edf40c8af",
+    "revision": "03436fe36a636516b68f97355510108d2cd7be24",
     "patterns": [
       "*"
     ]
