@@ -20,13 +20,16 @@ def test_links_and_objectives(problem, total):
     assert len({r[3] for r in rows}) == total
     if problem == 'kissing':
         assert {p.name for p in (folder / 'witnesses').glob('d*.npz')} == {Path(r[3]).name for r in rows}
-        for line in text.splitlines():
+        intro, table = text.split('| Dimension | Earlier | Points and witness | Gain |', 1)
+        assert text.count('(last compared:') == 1
+        assert re.search(r'\(last compared: \d{1,2} [A-Z][a-z]{2} \d{4}\)\.$', intro.rstrip())
+        for line in table.splitlines():
             if line.startswith('| ') and '(witnesses/d' in line:
                 fields = line.split('|')
                 if int(fields[1]) >= 49:
                     assert int(fields[6].replace(',', '')) >= 0
                 else:
-                    assert re.fullmatch(r'\d{1,2} [A-Z][a-z]{2} \d{4}', fields[5].strip())
+                    assert len(fields) == 6
     for key, previous, current, link, gain in rows:
         i, old, n, delta = (int(v.replace(',', '')) for v in (key, previous, current, gain))
         assert delta == (old - n if problem == 'ssset' else n - old) > 0
