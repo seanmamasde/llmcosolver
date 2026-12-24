@@ -8,7 +8,7 @@ LLMCoSolver explores trees of feasible edits using language models and [extremal
 
 The three tables cover **987 entries**. Select a problem to see its full table or a linked value to open the witness. [Export a geometry witness](docs/geometry.md#export-a-witness) from a new search or a saved result. The construction archive and the training examples below come from separate experiments.
 
-**Kissing numbers.** The witnesses exceed the cited lower bounds in 20 of [22 dimensions](examples/gemma4_kissing/README.md#construction-results). The [32D](examples/gemma4_kissing/witnesses/d32.npz) and [41D](examples/gemma4_kissing/witnesses/d41.npz) counts match [Cohn's table](https://cohn.mit.edu/kissing-numbers/) (last compared: 24 Dec 2026).
+**Kissing numbers.** The witnesses exceed the cited bounds in 20 of [22 dimensions](examples/gemma4_kissing/README.md#construction-results), including [197,600 points in 25D](examples/gemma4_kissing/witnesses/d25.npz) and [840,980 in 39D](examples/gemma4_kissing/witnesses/d39.npz). The [32D](examples/gemma4_kissing/witnesses/d32.npz) and [41D](examples/gemma4_kissing/witnesses/d41.npz) counts match [Cohn's table](https://cohn.mit.edu/kissing-numbers/) (last compared: 24 Dec 2026).
 
 | Results and witnesses | Entries | Example | Comparison | This work | Change |
 | --- | ---: | --- | ---: | ---: | ---: |
@@ -17,8 +17,6 @@ The three tables cover **987 entries**. Select a problem to see its full table o
 | [Equiangular lines](examples/gemma4_equiangular/README.md#construction-results) | 293 | Dimension 68 | 344 | [378](examples/gemma4_equiangular/witnesses/d68.npz) | +34 lines |
 
 For sets, smaller inclusive width is better at fixed cardinality. For points and lines, larger cardinality is better at fixed dimension. These are attainable constructions. Priority and optimality require separate evidence.
-
-Other kissing witnesses include [197,600 points in 25D](examples/gemma4_kissing/witnesses/d25.npz) and [840,980 in 39D](examples/gemma4_kissing/witnesses/d39.npz). The [full comparison](examples/gemma4_kissing/README.md#construction-results) keeps every witness, including those that match or fall below the cited bound.
 
 ## Choose a problem
 

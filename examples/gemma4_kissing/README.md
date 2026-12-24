@@ -4,7 +4,7 @@
 
 ## Construction results
 
-Each linked count opens the numerical witness for that dimension. For unit vectors the largest **signed** inner product between distinct vectors must be at most 1/2. More points give a stronger lower bound. Delta is the witness count minus the cited lower bound. Zero means a tie. A negative delta shows how many points the witness falls short. Each witness remains available regardless of its delta. A witness establishes feasibility, with no guarantee of optimality or priority.
+Each linked count opens a witness whose distinct unit vectors have **signed** inner products at most 1/2. **Delta** is the point count minus the cited lower bound.
 
 ### Dimensions covered by Cohn
 
@@ -24,13 +24,11 @@ The comparisons use [Henry Cohn's table](https://cohn.mit.edu/kissing-numbers/) 
 | 40 | 1,205,680 | [1,212,400](witnesses/d40.npz) | +6,720 |
 | 41 | 1,460,070 | [1,460,070](witnesses/d41.npz) | 0 |
 
-Cohn credits [C. Kremer](https://github.com/calistra-labs/calistra-math-proofs) for 32D and 41D and [P. Carder](https://doi.org/10.5281/zenodo.25144719) for 39D.
-
 ### Dimensions 49-59
 
-Cohn's table ends at 48. The last column compares each witness with [Kravatskiy's bounds at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history). The earlier comparisons sometimes incorporated stronger deductions, so both differences are shown. For example, retaining a single tail line of the earlier 50D construction gives 52,431,661 in 49D.
+Cohn's table ends at 48. Here **Delta** uses [Kravatskiy's bounds at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history), while **Gain then** uses the earlier comparison in the second column.
 
-Each dimension file uses the [shared P48p shell](witnesses/p48.npz). Download both files and follow the [reconstruction instructions](witnesses/README.md#dimensions-49-59).
+Download the [shared P48p shell](witnesses/p48.npz) with each dimension file and follow the [reconstruction instructions](witnesses/README.md#dimensions-49-59).
 
 | Dimension | Earlier | Points and witness | Gain then | Kravatskiy | Delta |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -48,7 +46,7 @@ Each dimension file uses the [shared P48p shell](witnesses/p48.npz). Download bo
 
 ## Gemma 4 for kissing numbers
 
-The following instructions cover the training and evaluation examples. The construction tables above include separate research runs. Their witnesses can be checked without loading Gemma.
+The training and evaluation examples are separate from the constructions above. You can [verify the witnesses](witnesses/README.md) without loading Gemma.
 
 [Download, verify, train and run inference](../../docs/geometry.md) · [Model](https://huggingface.co/rl-bandit-lab/gemma4_kissing/tree/publication-review-20261213) · [Inputs](https://huggingface.co/datasets/rl-bandit-lab/extremal/tree/publication-review-20261213/gemma4_kissing)
 
