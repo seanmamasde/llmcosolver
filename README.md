@@ -6,9 +6,11 @@ LLMCoSolver explores trees of feasible edits using language models and [extremal
 
 ## Construction results
 
-Select a problem to see its full table or an example value to open the witness. [Export a geometry witness](docs/geometry.md#export-a-witness) from a new search or a saved result. The three tables cover **987 entries** and preserve the historical comparison for each result. The construction archive and the training examples below come from separate experiments.
+The three tables cover **987 entries**. Select a problem to see its full table or a linked value to open the witness. [Export a geometry witness](docs/geometry.md#export-a-witness) from a new search or a saved result. The construction archive and the training examples below come from separate experiments.
 
-| Results and witnesses | Entries | Example | Earlier comparison | This work | Change |
+**Kissing numbers.** The witnesses exceed the cited lower bounds in 20 of [22 dimensions](examples/gemma4_kissing/README.md#construction-results). The [32D](examples/gemma4_kissing/witnesses/d32.npz) and [41D](examples/gemma4_kissing/witnesses/d41.npz) counts match [Cohn's table](https://cohn.mit.edu/kissing-numbers/) (last compared: 24 Dec 2026).
+
+| Results and witnesses | Entries | Example | Comparison | This work | Change |
 | --- | ---: | --- | ---: | ---: | ---: |
 | [Salem-Spencer sets](examples/gemma4_ssset/README.md#construction-results) | 672 | 886 integers | 21,788 | [20,303](examples/gemma4_ssset/witnesses/k886.json) | 1,485 fewer positions |
 | [Kissing numbers](examples/gemma4_kissing/README.md#construction-results) | 22 | Dimension 40 | 1,205,680 | [1,212,400](examples/gemma4_kissing/witnesses/d40.npz) | +6,720 points |
@@ -16,7 +18,7 @@ Select a problem to see its full table or an example value to open the witness. 
 
 For sets, smaller inclusive width is better at fixed cardinality. For points and lines, larger cardinality is better at fixed dimension. These are attainable constructions. Priority and optimality require separate evidence.
 
-**Kissing numbers.** The [25D witness](examples/gemma4_kissing/witnesses/d25.npz) has 197,600 points. The [39D](examples/gemma4_kissing/witnesses/d39.npz) and [40D](examples/gemma4_kissing/witnesses/d40.npz) files have 840,980 and 1,212,400 points. See the [full comparison](examples/gemma4_kissing/README.md#construction-results) for the dated bounds in dimensions 25, 32-41 and 49-59.
+Other kissing witnesses include [197,600 points in 25D](examples/gemma4_kissing/witnesses/d25.npz) and [840,980 in 39D](examples/gemma4_kissing/witnesses/d39.npz). The [full comparison](examples/gemma4_kissing/README.md#construction-results) keeps every witness, including those that match or fall below the cited bound.
 
 ## Choose a problem
 

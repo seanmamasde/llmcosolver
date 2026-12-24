@@ -15,24 +15,29 @@ EXAMPLES = Path(__file__).parents[1] / 'examples'
 def test_links_and_objectives(problem, total):
     folder = EXAMPLES / ('gemma4_' + problem)
     text = (folder / 'README.md').read_text()
-    rows = re.findall(r'^\| (\d+) \| ([\d,]+) \| (?:\*\*)?\[([\d,]+)\]\((witnesses/[^)]+)\)(?:\*\*)? \| ([+,\d]+) \|', text, re.MULTILINE)
+    rows = re.findall(r'^\| (\d+) \| ([\d,]+) \| (?:\*\*)?\[([\d,]+)\]\((witnesses/[^)]+)\)(?:\*\*)? \| ([+-]?[\d,]+) \|', text, re.MULTILINE)
     assert len(rows) == total == len({r[0] for r in rows})
     assert len({r[3] for r in rows}) == total
     if problem == 'kissing':
         assert {p.name for p in (folder / 'witnesses').glob('d*.npz')} == {Path(r[3]).name for r in rows}
-        intro, table = text.split('| Dimension | Earlier | Points and witness | Gain |', 1)
-        assert text.count('(last compared:') == 1
-        assert re.search(r'\(last compared: \d{1,2} [A-Z][a-z]{2} \d{4}\)\.$', intro.rstrip())
+        intro, table = text.split('| Dimension | Cohn lower bound | Points and witness | Delta |', 1)
+        date = re.search(r'\(last compared: \d{1,2} [A-Z][a-z]{2} \d{4}\)\.$', intro.rstrip())
+        homepage = (EXAMPLES.parent / 'README.md').read_text()
+        assert date and text.count('(last compared:') == 1 and homepage.count(date.group()) == 1
+        counts = {int(d): int(n.replace(',', '')) for d, _, n, _, _ in rows}
         for line in table.splitlines():
             if line.startswith('| ') and '(witnesses/d' in line:
                 fields = line.split('|')
-                if int(fields[1]) >= 49:
-                    assert int(fields[6].replace(',', '')) >= 0
+                d = int(fields[1])
+                if d >= 49:
+                    assert int(fields[6].replace(',', '')) == counts[d] - int(fields[5].replace(',', ''))
                 else:
                     assert len(fields) == 6
     for key, previous, current, link, gain in rows:
         i, old, n, delta = (int(v.replace(',', '')) for v in (key, previous, current, gain))
-        assert delta == (old - n if problem == 'ssset' else n - old) > 0
+        assert delta == (old - n if problem == 'ssset' else n - old)
+        if problem != 'kissing':
+            assert delta > 0
         path = folder / link
         assert path.is_file()
         if problem == 'ssset':

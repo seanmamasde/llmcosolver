@@ -4,16 +4,16 @@
 
 ## Construction results
 
-Each linked count opens the numerical witness for that dimension. For unit vectors the largest **signed** inner product between distinct vectors must be at most 1/2. More points give a stronger lower bound. The earlier column preserves the comparison used when the result was recorded. A witness establishes feasibility, with no guarantee of optimality or priority.
+Each linked count opens the numerical witness for that dimension. For unit vectors the largest **signed** inner product between distinct vectors must be at most 1/2. More points give a stronger lower bound. Delta is the witness count minus the cited lower bound. Zero means a tie. A negative delta shows how many points the witness falls short. Each witness remains available regardless of its delta. A witness establishes feasibility, with no guarantee of optimality or priority.
 
 ### Dimensions covered by Cohn
 
 The comparisons use [Henry Cohn's table](https://cohn.mit.edu/kissing-numbers/) ([MIT archive](https://dspace.mit.edu/handle/1721.1/153312)). See [sources and notices](witnesses/SOURCES.md) for the construction references (last compared: 24 Dec 2026).
 
-| Dimension | Earlier | Points and witness | Gain |
+| Dimension | Cohn lower bound | Points and witness | Delta |
 | ---: | ---: | ---: | ---: |
 | 25 | 197,595 | [197,600](witnesses/d25.npz) | +5 |
-| 32 | 352,992 | [353,024](witnesses/d32.npz) | +32 |
+| 32 | 353,024 | [353,024](witnesses/d32.npz) | 0 |
 | 33 | 375,484 | [375,736](witnesses/d33.npz) | +252 |
 | 34 | 403,960 | [404,216](witnesses/d34.npz) | +256 |
 | 35 | 456,236 | [456,344](witnesses/d35.npz) | +108 |
@@ -22,17 +22,17 @@ The comparisons use [Henry Cohn's table](https://cohn.mit.edu/kissing-numbers/) 
 | 38 | 681,864 | [685,512](witnesses/d38.npz) | +3,648 |
 | 39 | 834,464 | [840,980](witnesses/d39.npz) | +6,516 |
 | 40 | 1,205,680 | [1,212,400](witnesses/d40.npz) | +6,720 |
-| 41 | 1,460,066 | [1,460,070](witnesses/d41.npz) | +4 |
+| 41 | 1,460,070 | [1,460,070](witnesses/d41.npz) | 0 |
 
-In 32D and 41D, Cohn lists the same counts as the witnesses and credits C. Kremer. The gains in those rows use [A. Kravatskiy's earlier bounds](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history). Cohn credits [P. Carder](https://doi.org/10.5281/zenodo.25144720) for 39D.
+Cohn credits [C. Kremer](https://github.com/calistra-labs/calistra-math-proofs) for 32D and 41D and [P. Carder](https://doi.org/10.5281/zenodo.25144719) for 39D.
 
 ### Dimensions 49-59
 
-Cohn's table ends at 48. The final two columns use [Kravatskiy's results at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history). All eleven counts exceed that source. Earlier comparisons sometimes incorporated stronger deductions, so both differences are shown. For example, retaining a single tail line of the earlier 50D construction gives 52,431,661 in 49D.
+Cohn's table ends at 48. The last column compares each witness with [Kravatskiy's bounds at commit 503be79](https://github.com/alexlegeartis/KissingNumbers/blob/503be7909b8fbc948c4c4d1db8b5f3afd015ee9c/README.md#results-and-construction-history). The earlier comparisons sometimes incorporated stronger deductions, so both differences are shown. For example, retaining a single tail line of the earlier 50D construction gives 52,431,661 in 49D.
 
 Each dimension file uses the [shared P48p shell](witnesses/p48.npz). Download both files and follow the [reconstruction instructions](witnesses/README.md#dimensions-49-59).
 
-| Dimension | Earlier | This work and witness | Gain then | Kravatskiy | Difference |
+| Dimension | Earlier | Points and witness | Gain then | Kravatskiy | Delta |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 49 | 52,431,661 | [52,432,344](witnesses/d49.npz) | +683 | 52,431,658 | +686 |
 | 50 | 52,462,983 | [52,464,245](witnesses/d50.npz) | +1,262 | 52,462,983 | +1,262 |
