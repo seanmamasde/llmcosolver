@@ -4,6 +4,6 @@ peft==0.20.0
 accelerate==1.16.0
 vllm==0.32.0
 safetensors==0.8.0
-pyarrow==25.0.0
+pyarrow==26.0.1
 numpy==2.3.5
 wandb==0.28.1
